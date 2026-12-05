@@ -204,7 +204,7 @@ function renderConnectionSettings() {
     form.append(label, input);
     return input;
   };
-  const id = addField('id', 'Profile ID', 'text', 'remote-cpa'); id.pattern = '[a-z0-9][a-z0-9-]{0,63}';
+  const id = addField('id', 'Profile ID', 'text', 'remote-cpa'); id.pattern = '[a-z0-9][a-z0-9\\-]{0,63}';
   const labelInput = addField('label', 'Display name', 'text', 'Remote CPA');
   const urlInput = addField('baseUrl', 'CPA service URL', 'url', 'http://127.0.0.1:8317 or https://cpa.example.com');
   const key = addField('apiKey', 'Management API key', 'password', 'Required for a new address', false); key.autocomplete = 'new-password';

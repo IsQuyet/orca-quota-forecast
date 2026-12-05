@@ -838,7 +838,12 @@ test('an account mutation failure stays attached to its account after navigating
 test('Direct settings saves no displayed key, tests the connection and selects the new profile', async ({ page }) => {
   await fixture(page);
   await page.getByRole('button', { name: 'Direct CPA settings' }).click();
-  await page.getByLabel('Profile ID').fill('remote-cpa');
+  const profileId = page.getByLabel('Profile ID');
+  await profileId.fill('remote-cpa');
+  expect(await profileId.evaluate((input: HTMLInputElement) => input.validity.patternMismatch)).toBe(false);
+  await profileId.fill('REMOTE');
+  expect(await profileId.evaluate((input: HTMLInputElement) => input.validity.patternMismatch)).toBe(true);
+  await profileId.fill('remote-cpa');
   await page.getByLabel('Display name').fill('Remote CPA');
   await page.getByLabel('CPA service URL').fill('https://cpa.example.test');
   await page.getByLabel('Management API key').fill('management-key-ui-fixture');
