@@ -13,6 +13,8 @@ let returnFocus = null;
 let message = '';
 let busy = false;
 let detailsLoading = false;
+let showConnectionSettings = false;
+let directConnectionNotice = '';
 const localIntents = new Map();
 let freshnessTimer;
 let hostGeneration = 0;
@@ -50,17 +52,31 @@ function checkingAccounts() {
 function checkingUsage(account) { return detailsLoading || !!view?.snapshot?.loadingDetails?.includes(account.key); }
 function windows(account) { return selectWindows(account); }
 function used(window) { return window?.usedPercent == null ? 'N/A' : `${Math.round(window.usedPercent)}% used`; }
+function elapsedFraction(window, now = Date.now()) {
+  if (!Number.isFinite(window?.minutes) || window.minutes <= 0 || !Number.isFinite(window?.resetAt)) return null;
+  const duration = window.minutes * 60000;
+  const start = window.resetAt - duration;
+  if (now < start || now > window.resetAt) return null;
+  return Math.max(0, Math.min(1, (now - start) / duration));
+}
 function bar(window) {
   const node = el('div', undefined, 'bar');
   node.setAttribute('role', 'meter');
   node.setAttribute('aria-label', `${window?.label ?? 'Quota'} usage`);
   node.setAttribute('aria-valuemin', '0'); node.setAttribute('aria-valuemax', '100');
+  const elapsed = elapsedFraction(window);
   if (window?.usedPercent == null) {
     node.dataset.unknown = 'true'; node.setAttribute('aria-valuetext', 'N/A');
   } else {
     const value = Math.max(0, Math.min(100, window.usedPercent));
     node.setAttribute('aria-valuenow', String(value));
+    node.setAttribute('aria-valuetext', `${Math.round(value)}% used${elapsed === null ? '' : `; ${Math.round(elapsed * 100)}% of the window elapsed`}`);
     const fill = el('div', undefined, 'bar-fill'); fill.style.width = `${value}%`; node.append(fill);
+  }
+  if (elapsed !== null) {
+    const marker = el('span', undefined, 'pace-marker'); marker.style.left = `${elapsed * 100}%`;
+    marker.title = `Even-spend pace: ${Math.round(elapsed * 100)}% of the window elapsed`;
+    node.append(marker);
   }
   return node;
 }
@@ -125,6 +141,7 @@ function toolbarIcon(kind) {
     refresh: ['M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8', 'M21 3v5h-5', 'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16', 'M8 16H3v5'],
     compact: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
     detailed: ['M4 4h16v6H4z', 'M4 14h16v6H4z', 'M8 7h8', 'M8 17h8'],
+    settings: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8', 'M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.7 2.94-.08-.02a1.7 1.7 0 0 0-1.77.36l-.06.05h-3.4l-.04-.07a1.7 1.7 0 0 0-1.47-.85h-.08l-2.94-1.7.02-.08a1.7 1.7 0 0 0-.36-1.77l-.05-.06v-3.4l.07-.04a1.7 1.7 0 0 0 .85-1.47v-.08l1.7-2.94.08.02a1.7 1.7 0 0 0 1.77-.36l.06-.05h3.4l.04.07a1.7 1.7 0 0 0 1.47.85h.08l2.94 1.7-.02.08a1.7 1.7 0 0 0 .36 1.77l.05.06v3.4'],
   };
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   for (const [name, value] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' })) svg.setAttribute(name, value);
@@ -154,6 +171,7 @@ function renderHeader() {
     if (selection === selectionSerial) { busy = false; render(); }
   });
   toolbar.append(host);
+  toolbar.append(iconButton('Direct CPA settings', 'settings', () => { showConnectionSettings = !showConnectionSettings; message = ''; render(); }));
   if (!detailKey) {
     const modes = el('div', undefined, 'segments'); modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', 'Account list mode');
     for (const mode of ['compact', 'detailed']) {
@@ -170,8 +188,64 @@ function renderHeader() {
   const feedback = el('span', reading ? 'Refreshing usage…' : '', 'sr-only'); feedback.setAttribute('role', 'status');
   reload.append(feedback); toolbar.append(reload); header.append(toolbar);
 }
+function renderConnectionSettings() {
+  const section = el('section', undefined, 'connection-settings');
+  section.append(el('h2', 'Direct HTTP/HTTPS'));
+  section.append(el('p', 'Connect to CPA Management API v8. Non-loopback addresses require HTTPS. The key is stored in Orca secure secrets, not plugin settings.', 'quiet small'));
+  const directProfiles = (view?.profiles ?? []).filter(profile => profile.transport === 'direct');
+  const profileChoice = el('select'); profileChoice.setAttribute('aria-label', 'Direct CPA profile');
+  const newProfileOption = el('option', 'Add a Direct profile'); newProfileOption.value = ''; profileChoice.append(newProfileOption);
+  for (const profile of directProfiles) { const option = el('option', profile.label); option.value = profile.id; profileChoice.append(option); }
+  section.append(profileChoice);
+  const form = el('form', undefined, 'connection-form');
+  const addField = (name, title, type, placeholder, required = true) => {
+    const label = el('label', title, 'connection-label'); label.htmlFor = `direct-${name}`;
+    const input = el('input'); input.id = `direct-${name}`; input.name = name; input.type = type; input.autocomplete = type === 'password' ? 'new-password' : 'off'; input.placeholder = placeholder; input.required = required;
+    form.append(label, input);
+    return input;
+  };
+  const id = addField('id', 'Profile ID', 'text', 'remote-cpa'); id.pattern = '[a-z0-9][a-z0-9-]{0,63}';
+  const labelInput = addField('label', 'Display name', 'text', 'Remote CPA');
+  const urlInput = addField('baseUrl', 'CPA service URL', 'url', 'http://127.0.0.1:8317 or https://cpa.example.com');
+  const key = addField('apiKey', 'Management API key', 'password', 'Required for a new address', false); key.autocomplete = 'new-password';
+  profileChoice.addEventListener('change', () => {
+    const selected = directProfiles.find(profile => profile.id === profileChoice.value);
+    id.value = selected?.id ?? ''; labelInput.value = selected?.label ?? ''; urlInput.value = selected?.baseUrl ?? ''; key.value = '';
+  });
+  form.append(el('p', 'Leave the key blank only when reusing the same profile ID and exact service address. Changing the address requires its own key.', 'quiet small'));
+  const actions = el('div', undefined, 'connection-actions');
+  const save = button('Save and test connection', () => {});
+  save.type = 'submit'; actions.append(save);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    const fields = Object.fromEntries(new FormData(form));
+    const input = { id: String(fields.id ?? ''), label: String(fields.label ?? ''), baseUrl: String(fields.baseUrl ?? ''), apiKey: String(fields.apiKey ?? '') };
+    key.value = '';
+    save.disabled = true; directConnectionNotice = 'Saving the connection and testing CPA…'; renderNotice();
+    try {
+      const result = await window.orca.plugin.request('usage.configureDirect', input, { timeoutMs: 25000 });
+      assertJson(result);
+      if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('Unexpected connection test response.');
+      directConnectionNotice = typeof result.message === 'string' ? result.message : 'Connection settings saved.';
+      await request('usage.state');
+      if (result.connected === true) {
+        showConnectionSettings = false;
+        await request('usage.selectHost', { id: input.id });
+      }
+    } catch (error) {
+      directConnectionNotice = typeof error?.message === 'string' ? error.message : 'Could not save or test the CPA connection.';
+    } finally { render(); }
+  });
+  actions.append(button('Close', () => { showConnectionSettings = false; render(); }));
+  form.append(actions);
+  section.append(form);
+  content.append(section);
+}
+
 function renderNotice() {
   notice.replaceChildren();
+  if (directConnectionNotice) notice.append(el('p', directConnectionNotice, directConnectionNotice.includes('succeeded') ? 'quiet small' : 'error small'));
   if (view?.configurationError) notice.append(el('p', view.configurationError, 'error'));
   if (message) notice.append(el('p', message, 'error'));
   if (!view && !initialLoading) notice.append(button('Retry loading', () => request('usage.state')));
@@ -253,6 +327,14 @@ function renderList() {
   }
 }
 function pair(list, label, value) { if (value != null && value !== '') list.append(el('dt', label), el('dd', value)); }
+async function refreshQuota(account) {
+  const generation = hostGeneration;
+  const sequence = detailSerial;
+  const current = () => generation === hostGeneration && sequence === detailSerial && detailKey === account.key;
+  detailsLoading = true; render();
+  await request('usage.details', { ...target(account), force: true }, current);
+  if (current()) { detailsLoading = false; render(); }
+}
 function renderDetail(account) {
   const box = el('section', undefined, 'detail');
   box.append(button('← Back', back, { focus: 'back' }), el('div', accountLabel(account, view.snapshot.accounts), 'detail-email'));
@@ -298,6 +380,9 @@ function renderDetail(account) {
   if (intent?.error) notice.append(el('p', intent.error, 'error small'));
   if (uncertain) notice.append(el('p', 'Change not confirmed. Refresh to check.', 'error small'));
   box.append(el('h3', 'Quota'));
+  const refreshQuotaButton = button(checkingUsage(account) ? 'Refreshing quota…' : 'Refresh quota', () => refreshQuota(account), { disabled: checkingUsage(account) || !fresh() });
+  box.append(refreshQuotaButton);
+  if (account.rich?.observedAt) box.append(el('p', age(account.rich.observedAt) ?? 'Update time unknown', 'quiet small'));
   if (!windows(account).length) {
     box.append(quotaWindow({ label: 'Usage', usedPercent: null, observedAt: null, resetAt: null }));
   }
@@ -335,10 +420,14 @@ function renderDetail(account) {
 }
 function render() {
   clearTimeout(freshnessTimer);
-  if (fresh()) freshnessTimer = setTimeout(render, Math.max(1, view.snapshot.observedAt + 120001 - Date.now()));
+  if (view?.selectedHost) {
+    const freshnessDeadline = fresh() ? view.snapshot.observedAt + 120001 - Date.now() : 30000;
+    freshnessTimer = setTimeout(render, Math.max(1, Math.min(30000, freshnessDeadline)));
+  }
   const scroll = content.scrollTop;
   const focus = document.activeElement?.dataset?.focus;
   renderHeader(); renderNotice(); content.replaceChildren();
+  if (showConnectionSettings) renderConnectionSettings();
   const account = detailKey && view?.snapshot?.accounts.find(a => a.key === detailKey);
   if (account) renderDetail(account); else renderList();
   content.scrollTop = scroll;

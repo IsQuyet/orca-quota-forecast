@@ -835,6 +835,35 @@ test('an account mutation failure stays attached to its account after navigating
   await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeDisabled();
 });
 
+test('Direct settings saves no displayed key, tests the connection and selects the new profile', async ({ page }) => {
+  await fixture(page);
+  await page.getByRole('button', { name: 'Direct CPA settings' }).click();
+  await page.getByLabel('Profile ID').fill('remote-cpa');
+  await page.getByLabel('Display name').fill('Remote CPA');
+  await page.getByLabel('CPA service URL').fill('https://cpa.example.test');
+  await page.getByLabel('Management API key').fill('management-key-ui-fixture');
+  await page.getByRole('button', { name: 'Save and test connection' }).click();
+  await expect(page.locator('#notice')).toContainText('CPA connection succeeded.');
+  await expect(page.getByRole('combobox', { name: 'Host', exact: true })).toHaveValue('remote-cpa');
+  await expect(page.locator('#content')).not.toContainText('management-key-ui-fixture');
+  const requests = await page.evaluate(() => (window as any).requests);
+  const configure = requests.find((request: any) => request.name === 'usage.configureDirect');
+  expect(configure.input.apiKey).toBe('management-key-ui-fixture');
+  await expect(page.locator('#direct-apiKey')).toHaveCount(0);
+});
+
+test('quota meter exposes the even-spend pace mark and manual refresh bypasses cache', async ({ page }) => {
+  await fixture(page);
+  const marker = page.locator('.pace-marker').first();
+  await expect(marker).toHaveAttribute('title', /Even-spend pace/);
+  await expect(page.getByRole('meter').first()).toHaveAttribute('aria-valuetext', /21% used; .*% of the window elapsed/);
+  await page.locator('[data-account="entry-1"]').click();
+  await page.getByRole('button', { name: 'Refresh quota', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).requests.filter((request: any) => request.name === 'usage.details').length)).toBe(2);
+  const details = await page.evaluate(() => (window as any).requests.filter((request: any) => request.name === 'usage.details'));
+  expect(details.at(-1).input.force).toBe(true);
+});
+
 test('unavailable quota stays N/A through held reads without changing layout or known zero', async ({ page }) => {
   await fixture(page);
   await page.evaluate(() => {

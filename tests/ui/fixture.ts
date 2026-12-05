@@ -9,11 +9,11 @@ export async function fixture(page: Page, theme = 'dark') {
       name: `credential-${i}.json`, email: i === 0 ? '<img src=x onerror="window.pwned=true">' : `account-${i}@example.test`,
       provider: i < 12 ? 'codex' : 'claude', disabled: false, available: true, status: 'active',
       requiresSignIn: false, quotaBlocked: false, unavailable: false, priority: 10, plan: 'Pro 200', credits: null,
-      windows: [{ label: 'Weekly', usedPercent: 21, resetAt: now + 259200000, observedAt: now }],
+      windows: [{ label: 'Weekly', usedPercent: 21, resetAt: now + 259200000, observedAt: now, minutes: 10080 }],
       modelWindows: [], cooldowns: [], recent: [],
     }));
-    let view = {
-      version: 1, profiles: [{ id: 'local', label: 'Local', revision: 'rev-local' }, { id: 'remote', label: 'Remote', revision: 'rev-remote' }],
+    let view: any = {
+      version: 1, profiles: [{ id: 'local', label: 'Local', revision: 'rev-local', transport: 'local' }, { id: 'remote', label: 'Remote', revision: 'rev-remote', transport: 'ssh' }],
       selectedHost: 'local', snapshot: { profileId: 'local', revision: 'rev-local', snapshotId: 'snapshot', accounts, observedAt: now, error: null as string | null, rejected: false, fresh: true, pending: 0 },
       preferences: { mode: 'compact', selected: {} as Record<string, string> }, unresolved: [],
     };
@@ -33,12 +33,17 @@ export async function fixture(page: Page, theme = 'dark') {
       request: async (name: string, input: any = null) => {
         strict(input);
         host.requests.push({ name, input });
+        if (name === 'usage.configureDirect') {
+          if (host.failDirectConfig) throw new Error('Connection test failed');
+          view.profiles = [...view.profiles.filter((profile: any) => profile.id !== input.id), { id: input.id, label: input.label, revision: `rev-${input.id}`, transport: 'direct', baseUrl: input.baseUrl }];
+          return strict({ saved: true, connected: true, accountCount: 2, message: 'CPA connection succeeded.' });
+        }
         if (name === 'usage.mode') view.preferences.mode = input.mode;
         if (name === 'usage.selectHost') {
           if (host.rejectHost) throw new Error('Host selection failed');
           view.selectedHost = input.id;
           view.snapshot.profileId = input.id; view.snapshot.revision = `rev-${input.id}`;
-          view.snapshot.accounts = accounts.map(a => ({ ...a, email: `remote-${a.key}@example.test` }));
+          view.snapshot.accounts = accounts.map((a: any) => ({ ...a, email: `remote-${a.key}@example.test` }));
         }
         if (name === 'usage.details') {
           host.detailsWaiting = true;
@@ -52,7 +57,7 @@ export async function fixture(page: Page, theme = 'dark') {
           host.togglePending = true;
           await new Promise<void>(resolve => { host.resolveToggle = resolve; });
           if (host.toggleOutcome === 'error') throw new Error('<img src=x onerror="window.pwned=true"> rejected');
-          const account = view.snapshot.accounts.find(a => a.key === input.key)!;
+          const account = view.snapshot.accounts.find((a: any) => a.key === input.key)!;
           if (host.toggleOutcome === 'unconfirmed') { account.mutation = 'unconfirmed'; account.mutationDisabled = input.disabled; }
           else if (host.toggleOutcome === 'not_applied') { account.mutationError = 'Could not change Enabled. Try again.'; }
           else { account.disabled = input.disabled; account.available = !input.disabled; }
@@ -62,7 +67,7 @@ export async function fixture(page: Page, theme = 'dark') {
         return strict(view);
       },
     } };
-    host.patchAccount = (key: string, patch: any) => { Object.assign(view.snapshot.accounts.find(a => a.key === key)!, patch); view.version++; for (const callback of subscribers) callback(strict(view)); };
+    host.patchAccount = (key: string, patch: any) => { Object.assign(view.snapshot.accounts.find((a: any) => a.key === key)!, patch); view.version++; for (const callback of subscribers) callback(strict(view)); };
     host.push = (patch: any) => { view = { ...view, ...patch, version: view.version + 1 }; for (const callback of subscribers) callback(strict(view)); };
     document.addEventListener('DOMContentLoaded', () => {
       document.documentElement.className = theme;
