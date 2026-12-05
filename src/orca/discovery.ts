@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { delimiter, isAbsolute, join, win32 } from 'node:path';
-import { OperationFailure } from './failure.ts';
+import { OperationFailure } from '../failure.ts';
 
 /** Orca CLI discovery for the command that opens the plugin panel on each desktop platform. */
 export interface Env { [key: string]: string | undefined }

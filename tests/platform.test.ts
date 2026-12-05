@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { discoverOrcaCli } from '../src/platform.ts';
+import { discoverOrcaCli } from '../src/orca/discovery.ts';
 import { OperationFailure } from '../src/failure.ts';
 
 test('Orca CLI discovery uses the session executable and never falls back to Linux screen-reader orca', async () => {

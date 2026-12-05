@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { canonicalBaseUrl } from './direct.ts';
+import { canonicalBaseUrl } from './cpa/profile.ts';
 import type { Profile } from './types.ts';
 
 type ProfileInput = Record<string, unknown>;

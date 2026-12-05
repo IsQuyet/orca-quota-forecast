@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { runCollector } from '../src/local.ts';
+import { commandFor, runCollector } from '../src/local.ts';
 import { parseProfiles } from '../src/profiles.ts';
 
 const profile = parseProfiles(JSON.stringify([{ id: 'fixture', label: 'Fixture', transport: 'local', configPath: '~/fixture.json', baseUrl: 'http://127.0.0.1:8318' }]))[0]!;
@@ -45,6 +45,13 @@ test('collector failures expose bounded reasons without remote diagnostic text',
       } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
     });
   }
+});
+
+test('Local collection uses the fixed host interpreter and passes its request over stdin', () => {
+  const command = commandFor(profile);
+  assert.equal(command.program, '/usr/bin/python3');
+  assert.deepEqual(command.args.slice(0, 2), ['-I', '-c']);
+  assert.ok(!command.args.join(' ').includes('fixture.json'));
 });
 
 test('Direct profiles cannot execute through the local collector', async () => {

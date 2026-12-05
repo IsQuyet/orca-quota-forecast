@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OperationFailure } from '../src/failure.ts';
 import { Controller } from '../src/service.ts';
-import { commandFor } from '../src/local.ts';
 import { parseProfiles } from '../src/profiles.ts';
 import { displayWindows, isFresh, summary } from '../src/summary.ts';
 import { strictJson } from './strict-json.ts';
@@ -154,17 +153,6 @@ test('host switch cancels old reads and late response cannot replace new host', 
   assert.equal(controller.view().selectedHost, 'remote');
   assert.equal(controller.view().snapshot!.profileId, 'remote');
   controller.dispose();
-});
-
-test('profiles reject removed SSH transport and unsafe Direct URLs', () => {
-  const local = { id: 'local-test', label: 'Local', transport: 'local', configPath: '~/config.json', baseUrl: 'http://127.0.0.1:8318' };
-  const direct = { id: 'direct-test', label: 'CPA', transport: 'direct', baseUrl: 'https://cpa.example.test' };
-  assert.equal(commandFor(parseProfiles(JSON.stringify([local]))[0]!).program, '/usr/bin/python3');
-  assert.equal(parseProfiles(JSON.stringify([direct]))[0]!.transport, 'direct');
-  assert.throws(() => parseProfiles(JSON.stringify([{ ...local, transport: 'ssh', target: 'user@host' }])));
-  for (const baseUrl of ['http://example.com:8318', 'http://user@127.0.0.1:8318', 'https://cpa.example.test/path', 'https://cpa.example.test/?q=x']) {
-    assert.throws(() => parseProfiles(JSON.stringify([{ ...direct, baseUrl }])));
-  }
 });
 
 test('unresolved writes from removed SSH profiles remain visible without a retry action', async () => {
@@ -568,7 +556,7 @@ test('refresh and details failures log their actual stage without leaking privat
   } finally { controller.dispose(); }
 });
 
-test('storage failures retain the auth rejection latch and identify apply rather than SSH', async () => {
+test('storage failures retain the auth rejection latch and distinguish apply from transport failures', async () => {
   const logs: string[] = []; const store = memory(); let reject = false;
   const controller = new Controller(profiles, { get: store.get, set: async (key, value) => {
     if (reject && key === 'connections') throw new Error('private storage path'); await store.set(key, value);

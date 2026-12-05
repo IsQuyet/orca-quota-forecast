@@ -22,7 +22,12 @@ test('SSH-only settings migrate to an empty list so Direct setup remains availab
   assert.equal(migrated.serialized, '[]');
 });
 
-test('current profile parser rejects SSH and accepts an empty setup state', () => {
+test('current profile parser rejects SSH, accepts empty setup state, and validates Direct origins', () => {
   assert.deepEqual(parseProfiles('[]'), []);
   assert.throws(() => parseProfiles(JSON.stringify([legacyProfiles[1]])), /SSH profiles were removed/);
+  assert.equal(parseProfiles(JSON.stringify([legacyProfiles[0]]))[0]?.transport, 'local');
+  assert.equal(parseProfiles(JSON.stringify([legacyProfiles[2]]))[0]?.transport, 'direct');
+  for (const baseUrl of ['http://example.com:8318', 'http://user@127.0.0.1:8318', 'https://cpa.example.test/path', 'https://cpa.example.test/?q=x']) {
+    assert.throws(() => parseProfiles(JSON.stringify([{ ...legacyProfiles[2]!, baseUrl }])));
+  }
 });
