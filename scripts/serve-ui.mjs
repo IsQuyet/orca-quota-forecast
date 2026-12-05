@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-const files = { '/': 'panel.html', '/panel.css': 'panel.css', '/panel.mjs': 'panel.mjs', '/quota.mjs': 'quota.mjs', '/json.mjs': 'json.mjs', '/presentation.mjs': 'presentation.mjs', '/provider-marks.mjs': 'provider-marks.mjs' };
+const files = { '/': 'panel.html', '/panel.css': 'panel.css', '/panel.mjs': 'panel.mjs', '/quota.mjs': 'quota.mjs', '/json.mjs': 'json.mjs', '/presentation.mjs': 'presentation.mjs', '/provider-marks.mjs': 'provider-marks.mjs', '/cycle.mjs': 'cycle.mjs' };
 createServer(async (request, response) => {
   const file = files[request.url];
   if (!file) { response.writeHead(404); response.end(); return; }

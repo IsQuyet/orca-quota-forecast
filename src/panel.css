@@ -22,7 +22,7 @@ select { min-width: 0; max-width: 100%; flex: 1; }
 .segments button { border: 0; border-radius: 5px; background: transparent; color: var(--usage-muted-foreground); padding: 5px; }
 .segments button[aria-pressed="true"] { color: var(--orca-accent-foreground, var(--usage-foreground)); background: var(--orca-accent, var(--orca-muted, #36363c)); }
 .quiet { color: var(--usage-muted-foreground); }
-.small { font-size: 11px; }
+.small { font-size: 12px; }
 main { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 20px; scrollbar-gutter: stable; }
 #notice:empty { display: none; }
 #notice { padding: 8px 16px; flex: none; max-height: 32vh; overflow: auto; color: var(--orca-muted-foreground, #a1a1aa); background: var(--orca-muted, #242429); }
@@ -42,7 +42,9 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 20px; scrollb
 .window .row-line { flex-wrap: wrap; align-items: baseline; row-gap: 3px; }
 .window .row-line > :first-child { min-width: 0; flex: 1 1 100px; overflow-wrap: anywhere; font-size: 11px; color: var(--usage-muted-foreground); }
 .bar { overflow: hidden; height: 4px; background: color-mix(in srgb, var(--orca-primary, #a1a1aa) 24%, var(--orca-muted, #303035)); border-radius: 9px; flex: 1; min-width: 30px; }
-.bar-fill { height: 100%; background: var(--orca-primary, #a1a1aa); max-width: 100%; }
+.bar-fill { height: 100%; background: var(--orca-success, #22c55e); max-width: 100%; }
+.bar-fill[data-level="medium"] { background: var(--orca-warning, #eab308); }
+.bar-fill[data-level="high"] { background: var(--orca-destructive, #ef4444); }
 .bar[data-unknown="true"] { border: 1px dashed var(--orca-border, #54545c); background: transparent; }
 .window { padding: 9px 0; }
 .window + .window { border-top: 1px solid var(--orca-border, #36363c); }
@@ -85,7 +87,7 @@ dt { color: var(--orca-muted-foreground, #a1a1aa); } dd { margin: 0; overflow-wr
 .mutation-progress[data-phase="uncertain"]::before { content: "?"; font-size: 11px; color: var(--orca-destructive, #ef8888); }
 @media (prefers-reduced-motion: reduce) { .mutation-progress::before { animation: none; } }
 .bar { position: relative; }
-.pace-marker { position: absolute; top: -1px; width: 2px; height: 6px; transform: translateX(-1px); background: var(--orca-accent, var(--usage-foreground)); border-radius: 1px; pointer-events: none; }
+.pace-marker { position: absolute; top: -1px; width: 2px; height: 6px; transform: translateX(-1px); background: #fff; box-shadow: 0 0 0 1px #18181b; border-radius: 1px; pointer-events: none; }
 .connection-settings { display: grid; gap: 8px; padding: 14px; margin: 4px 0 16px; border: 1px solid var(--orca-border, #36363c); border-radius: 8px; }
 .connection-settings h2 { font-size: 13px; }
 .connection-settings > select { width: 100%; }
@@ -93,6 +95,33 @@ dt { color: var(--orca-muted-foreground, #a1a1aa); } dd { margin: 0; overflow-wr
 .connection-form input { width: 100%; min-height: 32px; padding: 6px 8px; border: 1px solid var(--orca-border, #36363c); border-radius: 6px; color: var(--usage-foreground); background: var(--orca-background, Canvas); font: inherit; }
 .connection-label { margin-top: 3px; font-weight: 600; }
 .connection-actions { display: flex; gap: 8px; margin-top: 6px; }
+.provider-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin: 8px 0 10px; padding: 2px; border-radius: 7px; background: var(--orca-muted, #242429); }
+.provider-tab { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; padding: 5px; border-color: transparent; background: transparent; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.provider-tab .provider-mark { width: 15px; height: 15px; }
+.provider-tab[aria-selected="true"] { color: var(--orca-accent-foreground, var(--usage-foreground)); background: var(--orca-accent, var(--orca-muted, #303035)); border-color: transparent; }
+.subscription-group { border-top: 1px solid var(--orca-border, #36363c); }
+.cycle-forecasts { display: grid; gap: 5px; margin: 8px 4px 12px; padding: 0 0 8px; border-bottom: 1px solid var(--orca-border, #36363c); }
+.cycle-title { font-size: 13px; font-weight: 600; }
+.cycle-period-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: thin; }
+.cycle-period-tab { min-height: 28px; flex: none; padding: 4px 8px; }
+.cycle-period-tab[aria-selected="true"] { border-color: var(--orca-ring, #a1a1aa); background: var(--orca-accent, var(--orca-muted, #303035)); }
+.cycle-forecasts svg { display: block; width: 100%; height: auto; overflow: visible; }
+.cycle-grid { stroke: var(--orca-border, #36363c); stroke-width: 1; stroke-dasharray: 2 3; }
+.cycle-axis { fill: var(--usage-muted-foreground); font: 12px sans-serif; }
+.cycle-line { fill: none; stroke: var(--orca-primary, #7c83ff); stroke-width: 2; stroke-linejoin: round; }
+.cycle-event { fill: var(--orca-primary, #7c83ff); stroke: var(--orca-card, Canvas); stroke-width: 2; cursor: crosshair; }
+.cycle-event:hover, .cycle-event:focus { stroke: var(--usage-foreground); stroke-width: 3; outline: none; }
+.cycle-crosshair { stroke: var(--usage-foreground); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.cycle-axis-labels { display: flex; justify-content: space-between; gap: 8px; color: var(--usage-muted-foreground); font-size: 12px; }
+.cycle-tooltip { min-height: 1.5em; margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.cycle-summary, .cycle-note, .cycle-message { margin: 0; font-size: 12px; }
+.cycle-events { margin-top: 2px; font-size: 12px; }
+.cycle-events summary { width: fit-content; cursor: pointer; color: var(--usage-muted-foreground); }
+.cycle-events ul { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.cycle-events li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; padding-top: 6px; border-top: 1px solid var(--orca-border, #36363c); }
+.cycle-events li > span { min-width: 0; overflow-wrap: anywhere; }
+.cycle-event-time { display: block; color: var(--usage-muted-foreground); }
+.cycle-events li strong { white-space: nowrap; }
 .bar-fill, .pace-marker { pointer-events: none; }
 .bar:hover .pace-marker { width: 3px; }
 @media (forced-colors: active) {

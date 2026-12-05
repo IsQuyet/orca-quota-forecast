@@ -54,7 +54,7 @@ test('in-place host theme updates preserve panel state and pair card, secondary 
     const style = getComputedStyle(probe); const colors = { accent: style.backgroundColor, border: style.borderTopColor }; probe.remove(); return colors;
   }, tokens);
   await expect(back).toBeFocused();
-  await expect(page.locator('.detail-email')).toHaveText('account-8@example.test');
+  await expect(page.locator('.detail-email')).toHaveText('Pro 200 · account-8@example.test');
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(38, 45, 57)');
   await expect(page.locator('.detail-email')).toHaveCSS('color', 'rgb(250, 251, 252)');
   await expect(page.locator('.detail .usage')).toHaveCSS('color', 'rgb(250, 251, 252)');
@@ -125,7 +125,7 @@ test('Enabled is pending until confirmed without exposing manual status selectio
   expect(await page.evaluate(() => (window as any).requests.filter((r: any) => r.name === 'usage.toggle').length)).toBe(1);
 });
 
-test('ordinary usage surfaces hide filenames and implementation narration while preserving account identity', async ({ page }) => {
+test('subscription-qualified credential labels hide filenames without inventing account ordinals', async ({ page }) => {
   await fixture(page);
   await page.evaluate(async () => {
     const host = window as any; const view = await host.orca.plugin.request('usage.state');
@@ -136,26 +136,25 @@ test('ordinary usage surfaces hide filenames and implementation narration while 
     view.snapshot.accounts[4].email = 'Unnamed credential'; view.snapshot.accounts[4].name = null;
     host.push(view);
   });
-  await expect(page.getByRole('button', { name: 'Open Account 1', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open Account 2', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open Account 3', exact: true })).toBeVisible();
+  const unavailable = 'Pro 200 · Credential identity unavailable';
+  await expect(page.getByRole('button', { name: `Open ${unavailable}`, exact: true })).toHaveCount(3);
   await expect(page.locator('body')).not.toContainText('Unnamed credential');
-  const duplicate = page.getByRole('button', { name: 'Open same@example.test · Account 2', exact: true });
+  const duplicate = page.getByRole('button', { name: 'Open Pro 200 · same@example.test', exact: true }).first();
   await expect(duplicate).toBeVisible();
   await expect(page.locator('body')).not.toContainText('.json');
   expect(await page.locator('.provider-title [title]').count()).toBe(0);
   await duplicate.click();
-  await expect(page.locator('.detail-email')).toHaveText('same@example.test · Account 2');
-  await expect(page.locator('body')).not.toContainText(/\.json|Persisted flag|routing|priority\./);
+  await expect(page.locator('.detail-email')).toHaveText('Pro 200 · same@example.test');
+  await expect(page.locator('body')).not.toContainText(/\.json|Persisted flag|routing|priority\.|Account [0-9]+/);
   await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeChecked();
   await page.getByRole('button', { name: '← Back' }).click();
-  await page.getByRole('button', { name: 'Open Account 1', exact: true }).click();
-  await expect(page.locator('.detail-email')).toHaveText('Account 1');
+  await page.getByRole('button', { name: `Open ${unavailable}`, exact: true }).first().click();
+  await expect(page.locator('.detail-email')).toHaveText(unavailable);
 });
 
 test('normal account usage omits redundant Available labels while exceptions and counts remain', async ({ page }) => {
   await fixture(page);
-  await expect(page.locator('.provider-title').first()).toHaveText('Codex12/12');
+  await expect(page.locator('.provider-title').first()).toHaveText('Pro 20012/12');
   await page.getByRole('button', { name: 'Detailed', exact: true }).click();
   await expect(page.locator('body')).not.toContainText(/\bAvailable\b|\bavailable\b/);
   await page.locator('[data-account="entry-1"]').click();
@@ -168,7 +167,7 @@ test('normal account usage omits redundant Available labels while exceptions and
     view.snapshot.accounts[2].available = false; view.snapshot.accounts[2].disabled = true;
     host.push(view);
   });
-  await expect(page.locator('.provider-title').first()).toHaveText('Codex10/12');
+  await expect(page.locator('.provider-title').first()).toHaveText('Pro 20010/12');
   await expect(page.locator('[data-account="entry-1"]')).toContainText('Limit reached');
   await expect(page.locator('[data-account="entry-2"]')).toContainText('Disabled');
 });
@@ -419,11 +418,11 @@ for (const theme of ['light', 'dark']) {
       expect(hierarchy.emailWeight).toBeGreaterThan(hierarchy.periodWeight);
       expect(hierarchy.usageWeight).toBeGreaterThan(hierarchy.periodWeight);
       for (const color of hierarchy.colors) expect(contrastRatio(color, hierarchy.background)).toBeGreaterThanOrEqual(4.5);
-      await expect(row).toHaveAccessibleName('Open a-very-long-account-address@example.test');
+      await expect(row).toHaveAccessibleName('Open Pro 200 · a-very-long-account-address@example.test');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: `test-results/${theme}-hierarchy-${width}.png` });
       await row.click();
-      await expect(page.locator('.detail-email')).toHaveText('a-very-long-account-address@example.test');
+      await expect(page.locator('.detail-email')).toHaveText('Pro 200 · a-very-long-account-address@example.test');
       const toggle = page.getByRole('switch', { name: 'Enabled', exact: true });
       for (const checked of [true, false]) {
         await page.evaluate(async checked => {
@@ -513,38 +512,37 @@ for (const theme of ['light', 'dark'] as const) {
         view.snapshot.accounts = [view.snapshot.accounts[1], view.snapshot.accounts[12]]; host.push(view);
       });
       await page.getByRole('button', { name: 'Detailed', exact: true }).click();
-      for (const provider of ['Codex', 'Claude']) {
-        const heading = page.getByRole('heading', { name: provider, exact: true });
-        const label = heading.locator('..'); const mark = label.locator('svg.provider-mark');
-        await expect(mark).toHaveCount(1); await expect(heading).toHaveAccessibleName(provider);
-        await expect(label).toHaveText(provider); await expect(label.locator('..')).toContainText('1/1');
+      for (const [provider, tabName] of [['codex', 'Codex credentials'], ['claude', 'Claude Code credentials']]) {
+        const tab = page.getByRole('tab', { name: new RegExp(tabName) });
+        await tab.click();
+        const mark = tab.locator('svg.provider-mark');
+        await expect(mark).toHaveCount(1); await expect(tab).toHaveAttribute('aria-selected', 'true');
         await expect(mark).toHaveAttribute('aria-hidden', 'true'); await expect(mark).toHaveAttribute('focusable', 'false');
         expect(await mark.getAttribute('tabindex')).toBeNull();
         const geometry = await mark.locator('path').evaluate((node: SVGPathElement) => {
           const box = node.getBBox(); return { width: box.width, height: box.height };
         });
         expect(geometry.width).toBeGreaterThan(0); expect(geometry.height).toBeGreaterThan(0);
-        const icon = await mark.boundingBox(); const title = await heading.boundingBox();
-        expect(icon!.x + icon!.width).toBeLessThan(title!.x);
-        expect(Math.abs(icon!.y + icon!.height / 2 - title!.y - title!.height / 2)).toBeLessThan(2);
-        expect(icon!.width).toBeLessThanOrEqual(title!.height);
+        expect(await page.locator('.provider-title').first()).toContainText('1/1');
       }
-      const codex = page.getByRole('heading', { name: 'Codex', exact: true }).locator('..').locator('path');
-      const claude = page.getByRole('heading', { name: 'Claude', exact: true }).locator('..').locator('path');
+      const codex = page.getByRole('tab', { name: /Codex credentials/ }).locator('svg.provider-mark path');
+      const claudeTab = page.getByRole('tab', { name: /Claude Code credentials/ });
+      const claude = claudeTab.locator('svg.provider-mark path');
       const bodyColor = () => page.locator('body').evaluate(node => getComputedStyle(node).color);
       await expect(codex).toHaveCSS('fill', await bodyColor()); await expect(claude).toHaveCSS('fill', 'rgb(217, 119, 87)');
       const count = await page.evaluate(() => (window as any).requests.length);
       const other = theme === 'dark' ? 'light' : 'dark'; await applyFrameTheme(page, other, hostThemes[other]);
       await expect(codex).toHaveCSS('fill', await bodyColor()); await expect(claude).toHaveCSS('fill', 'rgb(217, 119, 87)');
       await applyFrameTheme(page, theme, hostThemes[theme]);
+      await page.getByRole('tab', { name: /Codex credentials/ }).click();
       await page.locator('svg.provider-mark').first().hover();
       expect(await page.evaluate(() => (window as any).requests.length)).toBe(count);
-      await expect(page.getByRole('img')).toHaveCount(0);
+      await expect(page.getByRole('img')).toHaveCount(1);
       expect(await page.locator('body').evaluate(node => node.scrollWidth <= innerWidth)).toBe(true);
       expect(requests.every(url => new URL(url).origin === 'http://127.0.0.1:4179')).toBe(true);
       await page.mouse.move(0, 0); await page.screenshot({ path: `test-results/provider-marks-${theme}-${width}.png` });
       const row = page.locator('[data-account="entry-1"]'); await row.focus(); await page.keyboard.press('Enter');
-      await expect(page.locator('.detail-email')).toHaveText('account-1@example.test');
+      await expect(page.locator('.detail-email')).toHaveText('Pro 200 · account-1@example.test');
       await page.getByRole('button', { name: '← Back', exact: true }).click(); await expect(row).toBeFocused();
       await expect(page.getByRole('button', { name: 'Detailed', exact: true })).toHaveAttribute('aria-pressed', 'true');
       expect(await page.evaluate(() => (window as any).requests.some((r: any) => r.name === 'usage.toggle'))).toBe(false);
@@ -558,9 +556,9 @@ test('unknown providers keep their named heading without a synthetic or inherite
     const host = window as any; const view = await host.orca.plugin.request('usage.state');
     view.snapshot.accounts = [{ ...view.snapshot.accounts[1], provider: 'constructor' }]; host.push(view);
   });
-  const label = page.getByRole('heading', { name: 'constructor', exact: true }).locator('..');
-  await expect(label).toHaveText('constructor'); await expect(label.locator('svg, img, .provider-mark')).toHaveCount(0);
-  await expect(label.locator('..')).toContainText('1/1');
+  await expect(page.getByRole('tab', { name: /constructor credentials/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.provider-title')).toContainText('Pro 200');
+  await expect(page.locator('.provider-title svg, .provider-title img')).toHaveCount(0);
 });
 
 test('pending initial account read keeps account loading separate from quota absence', async ({ page }) => {
@@ -835,32 +833,76 @@ test('an account mutation failure stays attached to its account after navigating
   await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeDisabled();
 });
 
-test('Direct settings saves no displayed key, tests the connection and selects the new profile', async ({ page }) => {
+test('Direct settings auto-generate identity and defaults without requiring name or URL entry', async ({ page }) => {
   await fixture(page);
   await page.getByRole('button', { name: 'Direct CPA settings' }).click();
-  const profileId = page.getByLabel('Profile ID');
-  await profileId.fill('remote-cpa');
-  expect(await profileId.evaluate((input: HTMLInputElement) => input.validity.patternMismatch)).toBe(false);
-  await profileId.fill('REMOTE');
-  expect(await profileId.evaluate((input: HTMLInputElement) => input.validity.patternMismatch)).toBe(true);
-  await profileId.fill('remote-cpa');
-  await page.getByLabel('Display name').fill('Remote CPA');
-  await page.getByLabel('CPA service URL').fill('https://cpa.example.test');
+  await expect(page.getByLabel('Profile ID')).toHaveCount(0);
+  await expect(page.getByLabel('Display name')).toHaveValue('');
+  await expect(page.getByLabel('CPA service URL')).toHaveValue('');
   await page.getByLabel('Management API key').fill('management-key-ui-fixture');
   await page.getByRole('button', { name: 'Save and test connection' }).click();
   await expect(page.locator('#notice')).toContainText('CPA connection succeeded.');
-  await expect(page.getByRole('combobox', { name: 'Host', exact: true })).toHaveValue('remote-cpa');
+  const selectedProfileId = await page.getByRole('combobox', { name: 'Host', exact: true }).inputValue();
+  expect(selectedProfileId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   await expect(page.locator('#content')).not.toContainText('management-key-ui-fixture');
   const requests = await page.evaluate(() => (window as any).requests);
   const configure = requests.find((request: any) => request.name === 'usage.configureDirect');
-  expect(configure.input.apiKey).toBe('management-key-ui-fixture');
+  expect(configure.input).toEqual({ id: selectedProfileId, label: '', baseUrl: '', apiKey: 'management-key-ui-fixture' });
   await expect(page.locator('#direct-apiKey')).toHaveCount(0);
+});
+
+test('Direct configuration failures preserve every entered field including the in-memory key', async ({ page }) => {
+  await fixture(page);
+  await page.getByRole('button', { name: 'Direct CPA settings' }).click();
+  await page.getByLabel('Display name').fill('My CPA');
+  await page.getByLabel('CPA service URL').fill('https://cpa.example.test');
+  await page.getByLabel('Management API key').fill('retained-key');
+  await page.evaluate(() => { (window as any).failDirectConfig = true; });
+  await page.getByRole('button', { name: 'Save and test connection' }).click();
+  await expect(page.locator('#notice')).toContainText('Connection test failed');
+  await expect(page.getByLabel('Display name')).toHaveValue('My CPA');
+  await expect(page.getByLabel('CPA service URL')).toHaveValue('https://cpa.example.test');
+  await expect(page.getByLabel('Management API key')).toHaveValue('retained-key');
+});
+
+test('cycle forecast separates quota periods and weights future recovery by subscription', async ({ page }) => {
+  await fixture(page);
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state'); const now = Date.now();
+    const first = state.snapshot.accounts[0]; const second = state.snapshot.accounts[1];
+    first.provider = 'codex'; first.plan = 'Plus'; first.available = true;
+    first.windows = [
+      { id: 'session', label: '5 hours', minutes: 300, usedPercent: 50, observedAt: now, resetAt: now + 2 * 60 * 60_000 },
+      { id: 'weekly', label: 'Weekly', minutes: 10080, usedPercent: 50, observedAt: now, resetAt: now + 5 * 86400_000 },
+    ];
+    first.cooldowns = [{ scope: 'credential', model: null, reason: 'quota', retryAt: now + 3 * 86400_000, httpStatus: 429 }];
+    second.provider = 'codex'; second.plan = 'Pro 200'; second.available = true;
+    second.windows = [
+      { id: 'session', label: '5 hours', minutes: 300, usedPercent: 50, observedAt: now, resetAt: now + 2 * 60 * 60_000 },
+      { id: 'weekly', label: 'Weekly', minutes: 10080, usedPercent: 50, observedAt: now, resetAt: now + 6 * 86400_000 },
+    ];
+    state.snapshot.accounts = [first, second]; host.push(state);
+  });
+  const fiveHourTab = page.getByRole('tab', { name: '5-hour', exact: true });
+  const weeklyTab = page.getByRole('tab', { name: 'Weekly', exact: true });
+  await expect(weeklyTab).toHaveAttribute('aria-selected', 'true');
+  await expect(fiveHourTab).toBeVisible();
+  await expect(page.locator('.cycle-forecasts svg')).toHaveAttribute('aria-label', 'Weekly capacity-weighted remaining quota forecast');
+  const weeklyEvents = page.locator('.cycle-events li');
+  await expect(weeklyEvents).toHaveCount(3);
+  await expect(page.locator('.cycle-events')).toContainText('Cooldown ends');
+  await fiveHourTab.click();
+  await expect(fiveHourTab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.cycle-forecasts svg')).toHaveAttribute('aria-label', '5-hour capacity-weighted remaining quota forecast');
+  await expect(page.locator('.cycle-events li')).toHaveCount(2);
+  await expect(page.locator('.cycle-events')).not.toContainText('Cooldown ends');
+  await page.screenshot({ path: 'test-results/cycle-forecast.png' });
 });
 
 test('quota meter exposes the even-spend pace mark and manual refresh bypasses cache', async ({ page }) => {
   await fixture(page);
   const marker = page.locator('.pace-marker').first();
-  await expect(marker).toHaveAttribute('title', /Even-spend pace/);
+  await expect(marker).toHaveAttribute('title', /Window time elapsed/);
   await expect(page.getByRole('meter').first()).toHaveAttribute('aria-valuetext', /21% used; .*% of the window elapsed/);
   await page.locator('[data-account="entry-1"]').click();
   await page.getByRole('button', { name: 'Refresh quota', exact: true }).click();

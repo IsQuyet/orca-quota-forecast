@@ -1,0 +1,106 @@
+import { isObservationFresh, selectWindows } from './quota.mjs';
+import { credentialLabel } from './presentation.mjs';
+
+const CAPACITY = {
+  codex: new Map([['plus', 1], ['pro 100', 5], ['pro 200', 20]]),
+  claude: new Map([['pro', 1], ['max', 5], ['max 5x', 5], ['max 20x', 20]]),
+};
+
+export function subscriptionWeight(provider, plan) {
+  if (typeof plan !== 'string' || !plan.trim()) return null;
+  const multiplier = plan.match(/(?:^|\s)(\d+(?:\.\d+)?)\s*x(?:\s|$)/i);
+  if (multiplier) {
+    const value = Number(multiplier[1]);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }
+  const plans = Object.hasOwn(CAPACITY, provider) ? CAPACITY[provider] : undefined;
+  return plans?.get(plan.trim().toLowerCase()) ?? null;
+}
+
+export function subscriptionLabel(account) {
+  return account.rich?.plan?.trim() || account.plan?.trim() || 'Subscription not reported';
+}
+
+function nextCredentialAvailability(account, now) {
+  if (account.disabled || account.requiresSignIn || account.unavailable) return null;
+  const deadlines = (account.cooldowns ?? [])
+    .filter(item => item.scope !== 'model' && Number.isFinite(item.retryAt) && item.retryAt > now)
+    .map(item => item.retryAt);
+  return deadlines.length ? Math.max(...deadlines) : null;
+}
+
+export function cyclePools(accounts, provider, now = Date.now()) {
+  const grouped = new Map();
+  for (const account of accounts) {
+    if (account.provider !== provider) continue;
+    const plan = account.rich?.plan ?? account.plan;
+    const weight = subscriptionWeight(provider, plan);
+    if (weight == null) continue;
+    for (const window of selectWindows(account)) {
+      if (!Number.isFinite(window.minutes) || window.minutes <= 0 || window.model != null) continue;
+      const period = window.minutes;
+      const pool = grouped.get(period) ?? { period, members: [] };
+      pool.members.push({ account, window, weight });
+      grouped.set(period, pool);
+    }
+  }
+  return [...grouped.values()].sort((a, b) => a.period - b.period).map(pool => projectPool(pool, now));
+}
+
+function projectPool(pool, now) {
+  const valid = pool.members.filter(({ window }) => Number.isFinite(window.usedPercent) && window.usedPercent >= 0 && window.usedPercent <= 100 && isObservationFresh(window, now));
+  const totalWeight = valid.reduce((sum, member) => sum + member.weight, 0);
+  const horizon = valid.reduce((latest, { window }) => Number.isFinite(window.resetAt) && window.resetAt > now ? Math.max(latest, window.resetAt) : latest, now);
+  if (!valid.length || totalWeight <= 0 || horizon <= now) return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points: [], events: [] };
+
+  const state = new Map(valid.map(member => {
+    const unavailableUntil = nextCredentialAvailability(member.account, now);
+    return [member, {
+      remaining: 1 - member.window.usedPercent / 100,
+      active: member.account.available === true,
+      unavailableUntil,
+      resetAt: member.window.resetAt,
+    }];
+  }));
+  const value = () => [...state].reduce((sum, [member, item]) => sum + (item.active ? item.remaining * member.weight : 0), 0) / totalWeight * 100;
+  const points = [{ at: now, value: value() }];
+  const events = [];
+  const scheduled = [];
+  for (const member of valid) {
+    const item = state.get(member);
+    if (Number.isFinite(item.resetAt) && item.resetAt > now && item.resetAt <= horizon) scheduled.push({ at: item.resetAt, kind: 'reset', member });
+    if (item.unavailableUntil !== null && item.unavailableUntil <= horizon && Number.isFinite(item.resetAt) && item.resetAt > item.unavailableUntil) scheduled.push({ at: item.unavailableUntil, kind: 'cooldown', member });
+  }
+  scheduled.sort((a, b) => a.at - b.at || (a.kind === 'reset' ? -1 : 1));
+  for (let index = 0; index < scheduled.length;) {
+    const at = scheduled[index].at;
+    const group = [];
+    while (index < scheduled.length && scheduled[index].at === at) group.push(scheduled[index++]);
+    for (const event of group) {
+      const item = state.get(event.member);
+      const before = item.active ? item.remaining : 0;
+      const canResume = !event.member.account.disabled && !event.member.account.requiresSignIn && !event.member.account.unavailable
+        && (event.member.account.available === true || event.member.account.quotaBlocked === true || item.unavailableUntil !== null);
+      if (event.kind === 'reset') {
+        item.remaining = 1;
+        if (canResume && (item.unavailableUntil === null || item.unavailableUntil <= at)) item.active = true;
+      } else {
+        if (canResume && item.resetAt !== null && item.resetAt > at) item.active = true;
+        item.unavailableUntil = null;
+      }
+      const after = item.active ? item.remaining : 0;
+      events.push({ at, kind: event.kind, plan: subscriptionLabel(event.member.account), account: credentialLabel(event.member.account), weight: event.member.weight, change: (after - before) * event.member.weight / totalWeight * 100, period: pool.period });
+    }
+    points.push({ at, value: value() });
+  }
+  return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points, events };
+}
+
+export function periodLabel(minutes) {
+  if (minutes === 300) return '5-hour';
+  if (minutes === 10080) return 'Weekly';
+  if (minutes === 43200) return 'Monthly';
+  if (minutes % 1440 === 0) return `${minutes / 1440}-day`;
+  if (minutes % 60 === 0) return `${minutes / 60}-hour`;
+  return `${minutes}-minute`;
+}

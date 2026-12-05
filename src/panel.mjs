@@ -2,12 +2,15 @@ import { providerMark } from './provider-marks.mjs';
 import { selectWindows } from './quota.mjs';
 import { assertJson } from './json.mjs';
 import { accountLabel, humanDate, observationAge as age, windowLabel } from './presentation.mjs';
+import { cyclePools, periodLabel, subscriptionLabel, subscriptionWeight } from './cycle.mjs';
 
 const header = document.getElementById('header');
 const content = document.getElementById('content');
 const notice = document.getElementById('notice');
 let view;
 let detailKey = null;
+let selectedProvider = 'codex';
+let selectedCyclePeriod = null;
 let returnScroll = 0;
 let returnFocus = null;
 let message = '';
@@ -15,6 +18,7 @@ let busy = false;
 let detailsLoading = false;
 let showConnectionSettings = false;
 let directConnectionNotice = '';
+let directDraft = null;
 const localIntents = new Map();
 let freshnessTimer;
 let hostGeneration = 0;
@@ -71,11 +75,11 @@ function bar(window) {
     const value = Math.max(0, Math.min(100, window.usedPercent));
     node.setAttribute('aria-valuenow', String(value));
     node.setAttribute('aria-valuetext', `${Math.round(value)}% used${elapsed === null ? '' : `; ${Math.round(elapsed * 100)}% of the window elapsed`}`);
-    const fill = el('div', undefined, 'bar-fill'); fill.style.width = `${value}%`; node.append(fill);
+    const fill = el('div', undefined, 'bar-fill'); fill.style.width = `${value}%`; fill.dataset.level = value >= 80 ? 'high' : value >= 50 ? 'medium' : 'low'; node.append(fill);
   }
   if (elapsed !== null) {
     const marker = el('span', undefined, 'pace-marker'); marker.style.left = `${elapsed * 100}%`;
-    marker.title = `Even-spend pace: ${Math.round(elapsed * 100)}% of the window elapsed`;
+    marker.title = `Window time elapsed: ${Math.round(elapsed * 100)}%`;
     node.append(marker);
   }
   return node;
@@ -198,40 +202,47 @@ function renderConnectionSettings() {
   for (const profile of directProfiles) { const option = el('option', profile.label); option.value = profile.id; profileChoice.append(option); }
   section.append(profileChoice);
   const form = el('form', undefined, 'connection-form');
-  const addField = (name, title, type, placeholder, required = true) => {
+  const draft = directDraft ??= { id: crypto.randomUUID(), label: '', baseUrl: '', apiKey: '' };
+  const addField = (name, title, type, placeholder, value = '', required = false) => {
     const label = el('label', title, 'connection-label'); label.htmlFor = `direct-${name}`;
-    const input = el('input'); input.id = `direct-${name}`; input.name = name; input.type = type; input.autocomplete = type === 'password' ? 'new-password' : 'off'; input.placeholder = placeholder; input.required = required;
+    const input = el('input'); input.id = `direct-${name}`; input.name = name; input.type = type; input.autocomplete = type === 'password' ? 'new-password' : 'off'; input.placeholder = placeholder; input.required = required; input.value = value;
+    input.addEventListener('input', () => { draft[name] = input.value; });
     form.append(label, input);
     return input;
   };
-  const id = addField('id', 'Profile ID', 'text', 'remote-cpa'); id.pattern = '[a-z0-9][a-z0-9\\-]{0,63}';
-  const labelInput = addField('label', 'Display name', 'text', 'Remote CPA');
-  const urlInput = addField('baseUrl', 'CPA service URL', 'url', 'http://127.0.0.1:8317 or https://cpa.example.com');
-  const key = addField('apiKey', 'Management API key', 'password', 'Required for a new address', false); key.autocomplete = 'new-password';
+  const labelInput = addField('label', 'Display name', 'text', 'Leave blank to use the CPA address', draft.label);
+  const urlInput = addField('baseUrl', 'CPA service URL', 'url', '', draft.baseUrl);
+  const key = addField('apiKey', 'Management API key', 'password', '', draft.apiKey); key.autocomplete = 'new-password';
+  profileChoice.value = draft.id;
   profileChoice.addEventListener('change', () => {
     const selected = directProfiles.find(profile => profile.id === profileChoice.value);
-    id.value = selected?.id ?? ''; labelInput.value = selected?.label ?? ''; urlInput.value = selected?.baseUrl ?? ''; key.value = '';
+    directDraft = { id: selected?.id ?? '', label: selected?.label ?? '', baseUrl: selected?.baseUrl ?? '', apiKey: '' };
+    directConnectionNotice = '';
+    render();
   });
-  form.append(el('p', 'Leave the key blank only when reusing the same profile ID and exact service address. Changing the address requires its own key.', 'quiet small'));
+  form.append(el('p', 'Leave the address blank to use the local CPA service. The key is stored in Orca secure secrets and is required again when changing the service address.', 'quiet small'));
   const actions = el('div', undefined, 'connection-actions');
   const save = button('Save and test connection', () => {});
   save.type = 'submit'; actions.append(save);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
-    const fields = Object.fromEntries(new FormData(form));
-    const input = { id: String(fields.id ?? ''), label: String(fields.label ?? ''), baseUrl: String(fields.baseUrl ?? ''), apiKey: String(fields.apiKey ?? '') };
-    key.value = '';
+    const input = { id: draft.id, label: String(labelInput.value), baseUrl: String(urlInput.value), apiKey: String(key.value) };
+    draft.label = input.label; draft.baseUrl = input.baseUrl; draft.apiKey = input.apiKey;
     save.disabled = true; directConnectionNotice = 'Saving the connection and testing CPA…'; renderNotice();
     try {
       const result = await window.orca.plugin.request('usage.configureDirect', input, { timeoutMs: 25000 });
       assertJson(result);
       if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('Unexpected connection test response.');
       directConnectionNotice = typeof result.message === 'string' ? result.message : 'Connection settings saved.';
+      if (typeof result.id === 'string') draft.id = result.id;
+      if (typeof result.label === 'string') draft.label = result.label;
       await request('usage.state');
       if (result.connected === true) {
+        const id = draft.id;
+        directDraft = null;
         showConnectionSettings = false;
-        await request('usage.selectHost', { id: input.id });
+        await request('usage.selectHost', { id });
       }
     } catch (error) {
       directConnectionNotice = typeof error?.message === 'string' ? error.message : 'Could not save or test the CPA connection.';
@@ -281,31 +292,131 @@ function quotaWindow(window, compact = false) {
   }
   return box;
 }
+function renderCycleCharts(accounts, provider) {
+  const pools = cyclePools(accounts, provider);
+  const section = el('section', undefined, 'cycle-forecasts');
+  section.append(el('div', 'Quota by cycle', 'cycle-title'));
+  const unweighted = accounts.filter(account => account.provider === provider && subscriptionWeight(provider, account.rich?.plan ?? account.plan) == null && windows(account).some(window => Number.isFinite(window.minutes) && window.minutes > 0));
+  if (!pools.length) {
+    section.append(el('p', 'Quota forecasts appear when subscription capacity and a current quota window are available.', 'cycle-message'));
+    content.append(section);
+    return;
+  }
+  if (unweighted.length) section.append(el('p', `${unweighted.length} credentials omitted: subscription capacity is unknown.`, 'cycle-note'));
+  const periodTabs = el('div', undefined, 'cycle-period-tabs'); periodTabs.setAttribute('role', 'tablist'); periodTabs.setAttribute('aria-label', 'Quota period');
+  const selected = pools.find(pool => pool.period === selectedCyclePeriod) ?? pools[0];
+  selectedCyclePeriod = selected.period;
+  for (const pool of pools) {
+    const label = periodLabel(pool.period);
+    const tab = button(label, () => { selectedCyclePeriod = pool.period; render(); }, { className: 'cycle-period-tab', focus: `cycle-period:${pool.period}` });
+    tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(pool === selected)); tab.tabIndex = pool === selected ? 0 : -1;
+    periodTabs.append(tab);
+  }
+  section.append(periodTabs);
+  const pool = selected;
+  const label = periodLabel(pool.period);
+  if (!pool.points.length) {
+    section.append(el('p', pool.excluded ? `${pool.excluded} credentials have missing, stale, or incomplete quota observations.` : 'No upcoming reset is available in this cycle.', 'cycle-message'));
+    content.append(section);
+    return;
+  }
+  const start = pool.points[0].at; const end = pool.points.at(-1).at;
+  const x = at => 28 + (at - start) / (end - start || 1) * 284;
+  const y = value => 78 - Math.max(0, Math.min(100, value)) / 100 * 60;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 320 96'); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `${label} capacity-weighted remaining quota forecast`);
+  const title = document.createElementNS(svg.namespaceURI, 'title'); title.textContent = `${label} remaining quota`; svg.append(title);
+  for (const value of [0, 50, 100]) {
+    const grid = document.createElementNS(svg.namespaceURI, 'line'); grid.setAttribute('x1', '28'); grid.setAttribute('x2', '312'); grid.setAttribute('y1', String(y(value))); grid.setAttribute('y2', String(y(value))); grid.setAttribute('class', 'cycle-grid'); svg.append(grid);
+    const tick = document.createElementNS(svg.namespaceURI, 'text'); tick.setAttribute('x', '0'); tick.setAttribute('y', String(y(value) + 4)); tick.setAttribute('class', 'cycle-axis'); tick.textContent = `${value}%`; svg.append(tick);
+  }
+  let pathData = `M ${x(pool.points[0].at)} ${y(pool.points[0].value)}`;
+  for (const point of pool.points.slice(1)) pathData += ` H ${x(point.at)} V ${y(point.value)}`;
+  const path = document.createElementNS(svg.namespaceURI, 'path'); path.setAttribute('d', pathData); path.setAttribute('class', 'cycle-line'); svg.append(path);
+  const crosshair = document.createElementNS(svg.namespaceURI, 'line'); crosshair.setAttribute('y1', '10'); crosshair.setAttribute('y2', '80'); crosshair.setAttribute('class', 'cycle-crosshair'); crosshair.hidden = true; svg.append(crosshair);
+  const tooltip = el('p', `${Math.round(pool.points[0].value)}% remaining now`, 'cycle-tooltip'); tooltip.setAttribute('role', 'status'); tooltip.setAttribute('aria-live', 'polite');
+  const eventPoints = pool.events.map(event => ({ event, point: pool.points.find(item => item.at === event.at) })).filter(item => item.point);
+  const showPoint = point => {
+    const cx = x(point.at);
+    crosshair.hidden = false; crosshair.setAttribute('x1', String(cx)); crosshair.setAttribute('x2', String(cx));
+    tooltip.textContent = `${new Date(point.at).toLocaleString()} · ${Math.round(point.value)}% remaining`;
+  };
+  svg.addEventListener('pointermove', event => {
+    const bounds = svg.getBoundingClientRect();
+    const cursor = 28 + (event.clientX - bounds.left) / bounds.width * 284;
+    const nearest = pool.points.reduce((best, point) => Math.abs(x(point.at) - cursor) < Math.abs(x(best.at) - cursor) ? point : best, pool.points[0]);
+    showPoint(nearest);
+  });
+  svg.addEventListener('pointerleave', () => { crosshair.hidden = true; });
+  for (const { event, point } of eventPoints) {
+    const cx = x(event.at); const cy = y(point.value);
+    const mark = document.createElementNS(svg.namespaceURI, 'circle'); mark.setAttribute('cx', String(cx)); mark.setAttribute('cy', String(cy)); mark.setAttribute('r', '5'); mark.setAttribute('class', 'cycle-event'); mark.setAttribute('tabindex', '0');
+    const description = `${event.kind === 'reset' ? 'Quota reset' : 'Credential cooldown ends'} · ${event.plan} · ${event.account || 'account identity unavailable'} · ${event.change >= 0 ? '+' : ''}${event.change.toFixed(1)} percentage points`;
+    mark.setAttribute('aria-label', `${new Date(event.at).toLocaleString()}: ${description}`);
+    const markTitle = document.createElementNS(svg.namespaceURI, 'title'); markTitle.textContent = description; mark.append(markTitle);
+    const show = () => { crosshair.hidden = false; crosshair.setAttribute('x1', String(cx)); crosshair.setAttribute('x2', String(cx)); tooltip.textContent = `${new Date(event.at).toLocaleString()} · ${Math.round(point.value)}% remaining · ${description}`; };
+    mark.addEventListener('mouseenter', show); mark.addEventListener('focus', show); mark.addEventListener('mouseleave', () => { crosshair.hidden = true; }); mark.addEventListener('blur', () => { crosshair.hidden = true; });
+    svg.append(mark);
+  }
+  const labels = el('div', undefined, 'cycle-axis-labels'); labels.append(el('span', 'Now'), el('span', new Date(end).toLocaleString()));
+  section.append(svg, labels, tooltip, el('p', `${Math.round(pool.points[0].value)}% remaining · ${pool.totalWeight}x capacity`, 'cycle-summary'));
+  if (pool.excluded) section.append(el('p', `${pool.excluded} credentials omitted: quota observations are missing or out of date.`, 'cycle-note'));
+  const events = el('details', undefined, 'cycle-events');
+  const eventSummary = el('summary', `Show quota events (${pool.events.length})`); events.append(eventSummary);
+  const list = el('ul');
+  for (const event of pool.events) {
+    const item = el('li');
+    item.append(el('span', new Date(event.at).toLocaleString(), 'cycle-event-time'), el('span', `${event.kind === 'reset' ? 'Reset' : 'Cooldown ends'} · ${event.plan} · ${event.account || 'Account identity unavailable'}`), el('strong', `${event.change >= 0 ? '+' : ''}${event.change.toFixed(1)} pp`));
+    list.append(item);
+  }
+  events.append(list); section.append(events); content.append(section);
+}
+
 function renderList() {
   if (!view) { content.append(el('div', initialLoading ? 'Loading usage…' : 'Could not load usage.', 'empty')); return; }
   if (!view.selectedHost) { content.append(el('div', 'Select a host to view usage.', 'empty')); return; }
   const accounts = view.snapshot?.accounts ?? [];
-  if (!accounts.length) { content.append(el('div', checkingAccounts() ? 'Checking accounts…' : view.snapshot?.rejected ? 'Connection paused.' : view.snapshot?.error ? 'Accounts could not be updated.' : fresh() ? 'No accounts on this host.' : 'No usage data. Refresh to try again.', 'empty')); return; }
-  const providers = [...new Set(['codex', 'claude', ...accounts.map(a => a.provider)])];
+  const providers = [...new Set(['codex', 'claude', ...accounts.map(account => account.provider)])];
+  if (accounts.length && !accounts.some(account => account.provider === selectedProvider)) selectedProvider = accounts[0].provider;
+  const tabs = el('div', undefined, 'provider-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Credential provider');
   for (const provider of providers) {
-    const entries = accounts.filter(a => a.provider === provider).sort((a, b) => a.email.localeCompare(b.email) || a.key.localeCompare(b.key));
-    if (!entries.length && !['codex', 'claude'].includes(provider)) continue;
-    const section = el('section', undefined, 'provider');
+    const entries = accounts.filter(account => account.provider === provider);
+    const title = provider === 'codex' ? 'Codex credentials' : provider === 'claude' ? 'Claude Code credentials' : `${provider} credentials`;
+    const visibleName = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude Code' : provider;
+    const tab = button(`${visibleName} · ${entries.length}`, () => { selectedProvider = provider; render(); }, { className: 'provider-tab', focus: `provider:${provider}` });
+    const mark = providerMark(provider); if (mark) tab.prepend(mark);
+    tab.setAttribute('role', 'tab'); tab.setAttribute('aria-label', `${title} · ${entries.length}`); tab.title = title;
+    tab.setAttribute('aria-selected', String(selectedProvider === provider)); tab.tabIndex = selectedProvider === provider ? 0 : -1;
+    tabs.append(tab);
+  }
+  content.append(tabs);
+  if (!accounts.length) { content.append(el('div', checkingAccounts() ? 'Checking accounts…' : view.snapshot?.rejected ? 'Connection paused.' : view.snapshot?.error ? 'Accounts could not be updated.' : fresh() ? 'No accounts on this host.' : 'No usage data. Refresh to try again.', 'empty')); return; }
+  const entries = accounts.filter(account => account.provider === selectedProvider).sort((a, b) => subscriptionLabel(a).localeCompare(subscriptionLabel(b)) || a.email.localeCompare(b.email) || a.key.localeCompare(b.key));
+  if (!entries.length) { content.append(el('div', `No ${selectedProvider === 'codex' ? 'Codex' : 'Claude Code'} credentials on this host.`, 'empty')); return; }
+  renderCycleCharts(entries, selectedProvider);
+  const groups = new Map();
+  for (const account of entries) {
+    const plan = subscriptionLabel(account);
+    if (!groups.has(plan)) groups.set(plan, []);
+    groups.get(plan).push(account);
+  }
+  for (const [plan, members] of groups) {
+    const section = el('section', undefined, 'provider subscription-group');
     const title = el('div', undefined, 'provider-title');
     const name = el('div', undefined, 'provider-label');
-    const mark = providerMark(provider);
+    const mark = providerMark(selectedProvider);
     if (mark) name.append(mark);
-    name.append(el('h2', provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : provider));
-    const counts = el('span', fresh() ? `${entries.filter(a => a.available).length}/${entries.length}` : `—/${entries.length}`, 'quiet small');
+    name.append(el('h2', plan));
+    const counts = el('span', fresh() ? `${members.filter(account => account.available).length}/${members.length}` : `—/${members.length}`, 'quiet small');
     title.append(name, counts); section.append(title);
-    for (const account of entries) {
-      const label = accountLabel(account, entries);
+    for (const account of members) {
+      const label = accountLabel(account, members);
       const row = button('', () => openAccount(account), { className: 'account', focus: `account:${account.key}` }); row.dataset.account = account.key;
       row.setAttribute('aria-label', `Open ${label}`);
       const top = el('div', undefined, 'row-line'); top.append(el('span', label, 'email'));
       const exception = account.disabled || !account.available || account.cooldowns.length ? stateText(account) : null;
-      const state = exception;
-      if (state) top.append(el('span', state, 'badge'));
+      if (exception) top.append(el('span', exception, 'badge'));
       row.append(top);
       const quotaWindows = windows(account);
       const detailed = view.preferences.mode === 'detailed';
@@ -316,11 +427,7 @@ function renderList() {
         const meta = [reset(quota?.resetAt), quota?.usedPercent != null && (quota.observedAt == null || quota.observedAt > Date.now() || Date.now() - quota.observedAt > 120000) ? age(quota.observedAt) ?? 'Update time unknown' : null].filter(Boolean).join(' · ');
         row.append(el('div', meta, 'compact-meta quiet small'));
       }
-      if (detailed) {
-        const plan = account.rich?.plan ?? account.plan;
-        if (plan) row.append(el('div', plan, 'quiet small'));
-        for (const window of quotaWindows) row.append(quotaWindow(window));
-      }
+      if (detailed) for (const window of quotaWindows) row.append(quotaWindow(window));
       section.append(row);
     }
     content.append(section);

@@ -1,0 +1,23 @@
+import type { Account } from './types.ts';
+
+export interface CycleEvent {
+  at: number;
+  kind: 'reset' | 'cooldown';
+  plan: string;
+  account: string;
+  weight: number;
+  change: number;
+  period: number;
+}
+export interface CyclePoint { at: number; value: number }
+export interface CyclePool {
+  period: number;
+  totalWeight: number;
+  excluded: number;
+  points: CyclePoint[];
+  events: CycleEvent[];
+}
+export function subscriptionWeight(provider: string, plan: string | null | undefined): number | null;
+export function subscriptionLabel(account: Account): string;
+export function cyclePools(accounts: Account[], provider: string, now?: number): CyclePool[];
+export function periodLabel(minutes: number): string;

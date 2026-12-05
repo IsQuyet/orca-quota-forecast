@@ -35,8 +35,11 @@ export async function fixture(page: Page, theme = 'dark') {
         host.requests.push({ name, input });
         if (name === 'usage.configureDirect') {
           if (host.failDirectConfig) throw new Error('Connection test failed');
-          view.profiles = [...view.profiles.filter((profile: any) => profile.id !== input.id), { id: input.id, label: input.label, revision: `rev-${input.id}`, transport: 'direct', baseUrl: input.baseUrl }];
-          return strict({ saved: true, connected: true, accountCount: 2, message: 'CPA connection succeeded.' });
+          const id = input.id || '123e4567-e89b-12d3-a456-426614174000';
+          const baseUrl = input.baseUrl || 'http://127.0.0.1:8317';
+          const label = input.label || `CPA ${new URL(baseUrl).host}`;
+          view.profiles = [...view.profiles.filter((profile: any) => profile.id !== id), { id, label, revision: `rev-${id}`, transport: 'direct', baseUrl }];
+          return strict({ saved: true, connected: true, id, label, accountCount: 2, message: 'CPA connection succeeded.' });
         }
         if (name === 'usage.mode') view.preferences.mode = input.mode;
         if (name === 'usage.selectHost') {

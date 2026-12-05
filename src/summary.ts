@@ -1,6 +1,6 @@
 import type { Account, Preferences, Snapshot, Window } from './types.ts';
 import { isObservationFresh, selectDisplayWindow, selectWindows } from './quota.mjs';
-import { accountLabel, clip, displayAccount, observationAge } from './presentation.mjs';
+import { credentialLabel, clip, displayAccount, observationAge } from './presentation.mjs';
 
 function status(text: string, tooltip: string, tone: 'warning' | 'neutral') {
   // Orca's status schema measures these limits in UTF-16 units.
@@ -60,6 +60,6 @@ export function summary(provider: string, snapshot: Snapshot | null, _preference
   const meaning = parts.join(' · ');
   const planLabel = plan ? clip(plan, 32) : null;
   const identityBudget = 256 - meaning.length - 3 - (planLabel ? planLabel.length + 3 : 0);
-  const label = chosen ? accountLabel(chosen, accounts, identityBudget) : null;
+  const label = chosen ? credentialLabel(chosen, identityBudget) : null;
   return status(text, [label, planLabel, meaning].filter(Boolean).join(' · '), fresh ? 'neutral' : 'warning');
 }

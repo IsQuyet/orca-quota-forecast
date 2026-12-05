@@ -8,15 +8,16 @@ export function clip(value, limit) {
   return value.slice(0, end) + '…';
 }
 
-export function accountLabel(account, accounts, limit = Infinity) {
-  const email = value => value.email?.trim() && value.email !== value.name && value.email !== 'Unnamed credential' ? value.email : null;
-  const address = email(account);
-  const peers = accounts.filter(value => value.provider === account.provider && email(value) === address)
-    .sort((a, b) => a.key.localeCompare(b.key));
-  if (address && peers.length < 2) return clip(address, limit);
-  const ordinal = Math.max(0, peers.findIndex(value => value.key === account.key)) + 1;
-  const suffix = `Account ${ordinal}`;
-  return address ? `${clip(address, Math.max(1, limit - suffix.length - 3))} · ${suffix}` : suffix;
+export function credentialLabel(account, limit = Infinity) {
+  const address = account.email?.trim() && account.email !== account.name && account.email !== 'Unnamed credential'
+    ? account.email
+    : 'Credential identity unavailable';
+  return clip(address, limit);
+}
+
+export function accountLabel(account, _accounts, limit = Infinity) {
+  const plan = account.rich?.plan?.trim() || account.plan?.trim() || 'Subscription not reported';
+  return clip(`${plan} · ${credentialLabel(account)}`, limit);
 }
 
 export function displayAccount(accounts, now = Date.now()) {
