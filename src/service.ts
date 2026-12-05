@@ -29,6 +29,8 @@ class Connection {
   private depth = 0;
   private current?: { operation: string; controller: AbortController };
   read?: Promise<void>;
+  quotaRead?: Promise<void>;
+  readSucceeded = false;
   readState: Snapshot['readState'] = 'idle';
   readingCount = 0;
   loadingDetails = new Map<string, number>();
@@ -216,19 +218,75 @@ export class Controller {
     if (before !== connection.journal.pending.length) { await this.persist(); this.changed(); }
   }
 
+  private async refreshQuotas(connection: Connection) {
+    if (connection.journal.rejected) return;
+    if (connection.quotaRead) { await connection.quotaRead; return; }
+    const now = Date.now();
+    const accounts = connection.accounts.filter(account => account.provider === 'codex' || account.provider === 'claude');
+    const pending = accounts.filter(account => {
+      const cached = connection.rich.get(account.key);
+      return !cached || (now >= (cached.value.retryAt ?? 0) && now >= cached.fetchedAt + 300000);
+    });
+    if (!pending.length) return;
+    const epoch = connection.epoch;
+    for (const account of pending) connection.loadingDetails.set(account.key, (connection.loadingDetails.get(account.key) ?? 0) + 1);
+    this.changed();
+    const queuedAt = Date.now();
+    const request = connection.enqueue('rich-batch', async signal => {
+      const started = Date.now(); let stage: 'transport' | 'apply' | 'rich' = 'transport';
+      try {
+        const result = await this.transport({ profile: connection.journal.profile, operation: 'quota-batch', identities: pending.map(account => account.identity) }, signal);
+        stage = 'apply'; await this.apply(connection, result, epoch);
+        if (result.quotaObservations && epoch === connection.epoch && !connection.journal.rejected) {
+          stage = 'rich';
+          for (const observation of result.quotaObservations) {
+            const account = connection.accounts.find(item => item.identity.name === observation.identity.name && item.identity.authIndex === observation.identity.authIndex);
+            if (!account) continue;
+            const previous = connection.rich.get(account.key)?.value;
+            const value = { ...observation.rich,
+              windows: observation.rich.windows.length ? observation.rich.windows : previous?.windows ?? [],
+              plan: observation.rich.plan ?? previous?.plan ?? null,
+              credits: observation.rich.credits ?? previous?.credits ?? null,
+              resetEntitlements: observation.rich.resetEntitlements ?? previous?.resetEntitlements ?? null,
+              observedAt: observation.rich.windows.length ? observation.rich.observedAt : previous?.observedAt ?? observation.rich.observedAt,
+            };
+            connection.rich.set(account.key, { value, fetchedAt: Date.now() });
+          }
+          this.changed();
+        }
+      } catch (error) {
+        this.report('rich', stage, error, started);
+        if (epoch === connection.epoch && !connection.journal.rejected) { connection.error = failureMessage(error) ?? 'Could not refresh account quotas.'; this.changed(); }
+      }
+    }).catch(error => { this.report('rich', 'queue', error, queuedAt); });
+    connection.quotaRead = request;
+    try { await request; }
+    finally {
+      if (connection.quotaRead === request) connection.quotaRead = undefined;
+      for (const account of pending) {
+        const count = (connection.loadingDetails.get(account.key) ?? 1) - 1;
+        if (count) connection.loadingDetails.set(account.key, count); else connection.loadingDetails.delete(account.key);
+      }
+      this.changed();
+    }
+  }
+
   async refresh(ordered = false) {
     const connection = this.selected();
     if (!connection || connection.journal.rejected) return this.view();
     if (!connection.read || ordered) {
       const epoch = connection.epoch;
+      connection.readSucceeded = false;
       connection.readState = 'loading'; connection.readingCount++;
       const queuedAt = Date.now();
       const read = connection.enqueue('read', async signal => {
         const started = Date.now(); let stage: 'transport' | 'apply' | 'reconcile' = 'transport';
         try {
           const result = await this.transport({ profile: connection.journal.profile, operation: 'read' }, signal);
+          const successfulRead = !result.error && !result.authRejected && Array.isArray(result.accounts);
           stage = 'apply'; await this.apply(connection, result, epoch);
           stage = 'reconcile'; if (epoch === connection.epoch) await this.reconcileFromSnapshot(connection);
+          connection.readSucceeded = successfulRead;
         } catch (error) {
           this.report('read', stage, error, started);
           if (epoch === connection.epoch) { connection.error = failureMessage(error) ?? 'Host transport unavailable; last data is stale'; this.changed(); }
@@ -243,9 +301,12 @@ export class Controller {
       if (!ordered) connection.read = read;
       this.changed();
       await read;
+      if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection);
       return this.view();
     }
+    const epoch = connection.epoch;
     await connection.read;
+    if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection);
     return this.view();
   }
 

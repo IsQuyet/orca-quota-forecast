@@ -101,6 +101,29 @@ test('Claude API-call percentages remain provider percentages, not fractions or 
   assert.equal(result.rich?.windows[1]?.usedPercent, 64);
 });
 
+test('quota batch isolates provider failures by account while rejecting invalid management credentials globally', async () => {
+  const profile = directProfile();
+  const twoAccounts = [credentials[0]!, { ...credentials[0]!, id: 'second', name: 'second.json', auth_index: 'auth-2', email: 'second@example.test' }];
+  const providerFailure: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/credentials')) return jsonResponse({ files: twoAccounts });
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    return jsonResponse({ status_code: body.auth_index === 'auth-1' ? 429 : 200, header: { 'Retry-After': ['90'] }, body: JSON.stringify({ rate_limit: { primary_window: { used_percent: 40, reset_at: 1796500000, limit_window_seconds: 18000 } } }) });
+  };
+  const result = await runDirect({ profile, operation: 'quota-batch', identities: twoAccounts.map(entry => ({ name: entry.name, authIndex: entry.auth_index })) }, 'management-key', undefined, providerFailure);
+  assert.equal(result.quotaObservations?.length, 2);
+  assert.match(result.quotaObservations?.[0]?.rich.error ?? '', /quota/i);
+  assert.ok(result.quotaObservations?.[0]?.rich.retryAt);
+  assert.equal(result.quotaObservations?.[1]?.rich.windows[0]?.usedPercent, 40);
+
+  const managementFailure: typeof fetch = async input => new URL(String(input)).pathname.endsWith('/credentials')
+    ? jsonResponse({ files: twoAccounts })
+    : jsonResponse({ error: 'invalid management key' }, 401);
+  const rejected = await runDirect({ profile, operation: 'quota-batch', identities: twoAccounts.map(entry => ({ name: entry.name, authIndex: entry.auth_index })) }, 'management-key', undefined, managementFailure);
+  assert.equal(rejected.authRejected, true);
+  assert.equal(rejected.code, 'auth');
+});
+
 test('CPA auth rejection on optional Codex entitlement lookup pauses authentication', async () => {
   const profile = directProfile();
   const fetcher: typeof fetch = async (input, init) => {

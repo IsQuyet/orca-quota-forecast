@@ -23,13 +23,14 @@ export interface Account {
   recent: { label: string | null; success: number | null; failed: number | null }[];
   rich?: Rich; mutation?: 'pending' | 'unconfirmed'; mutationDisabled?: boolean; mutationError?: string;
 }
+export interface QuotaObservation { identity: Identity; rich: Rich }
 export interface CollectorResult {
-  accounts?: Account[]; observedAt?: number; rich?: Rich;
+  accounts?: Account[]; observedAt?: number; rich?: Rich; quotaObservations?: QuotaObservation[];
   mutation?: 'confirmed' | 'not_applied' | 'unconfirmed';
   error?: string; code?: string; authRejected?: boolean; retryAt?: number;
 }
 export interface CollectorRequest {
-  profile: Profile; operation: 'read' | 'rich' | 'toggle'; identity?: Identity; disabled?: boolean;
+  profile: Profile; operation: 'read' | 'rich' | 'quota-batch' | 'toggle'; identity?: Identity; identities?: Identity[]; disabled?: boolean;
 }
 export type Transport = (request: CollectorRequest, signal?: AbortSignal) => Promise<CollectorResult>;
 export interface Store {

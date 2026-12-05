@@ -16,6 +16,35 @@ export async function runDirect(request: CollectorRequest, key: string | null, s
       return normalized ? [normalized] : [];
     });
     if (request.operation === 'read') return { accounts, observedAt: listed.observedAt };
+    if (request.operation === 'quota-batch') {
+      const identities = request.identities;
+      if (!Array.isArray(identities) || identities.length > 500) return { error: 'Quota refresh request is invalid.', code: 'input' };
+      const targets = identities.flatMap(identity => {
+        if (!identity?.name || !identity.authIndex) return [];
+        const account = accounts.find(item => item.identity.name === identity.name && item.identity.authIndex === identity.authIndex);
+        return account ? [{ account, raw: findCredential(listed.files, account) }] : [];
+      });
+      const observations: NonNullable<CollectorResult['quotaObservations']> = [];
+      let next = 0;
+      let fatalError: unknown;
+      const workers = Array.from({ length: Math.min(4, targets.length) }, async () => {
+        while (next < targets.length && fatalError === undefined && !signal?.aborted) {
+          const index = next++;
+          const target = targets[index]!;
+          try {
+            observations[index] = { identity: target.account.identity, rich: await readQuota(request.profile.baseUrl, key, target.raw, target.account, signal, fetcher) };
+          } catch (error) {
+            if (signal?.aborted) { fatalError = error; return; }
+            if (error instanceof DirectFailure && (error.reason === 'auth' || error.reason === 'forbidden')) { fatalError = error; return; }
+            const retryAt = error instanceof DirectFailure && (error.reason === 'rate-limit' || error.reason === 'provider-rate-limit') ? error.retryAt ?? Date.now() + 60_000 : undefined;
+            observations[index] = { identity: target.account.identity, rich: { windows: [], observedAt: Date.now(), error: 'Could not read this credential quota.', ...(retryAt ? { retryAt } : {}) } };
+          }
+        }
+      });
+      await Promise.all(workers);
+      if (fatalError !== undefined) throw fatalError;
+      return { accounts, observedAt: listed.observedAt, quotaObservations: observations };
+    }
     const target = request.identity ? { key: '', identity: request.identity } : null;
     const account = target && accounts.find(item => item.identity.name === target.identity.name && item.identity.authIndex === target.identity.authIndex);
     if (!account || !request.identity?.name || !request.identity.authIndex) return { error: 'Credential identity changed or is ambiguous; refresh the list.', code: 'stale' };

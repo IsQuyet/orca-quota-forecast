@@ -7,6 +7,7 @@ import json
 import math
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -355,11 +356,25 @@ def collect(request):
     try:
         client = Client(request["profile"])
         operation = request.get("operation")
-        if operation not in ("read", "rich", "toggle"):
+        if operation not in ("read", "rich", "quota-batch", "toggle"):
             raise Failure("input", "Unsupported collector operation")
         entries = client.credentials()
         mutation = None
         rich = None
+        quota_observations = None
+        if operation == "quota-batch":
+            identities = request.get("identities")
+            if not isinstance(identities, list) or len(identities) > 500 or any(not isinstance(identity, dict) for identity in identities):
+                raise Failure("input", "Quota refresh request is invalid")
+            selected = [find_entry(entries, identity) for identity in identities]
+            def observe(entry):
+                try:
+                    value = enrich(Client(request["profile"]), entry)
+                except Failure:
+                    raise
+                return {"identity": {"name": entry["name"], "authIndex": entry["auth_index"]}, "rich": value}
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                quota_observations = list(executor.map(observe, selected))
         if operation in ("rich", "toggle"):
             entry = find_entry(entries, request.get("identity") or {})
             if operation == "rich":
@@ -389,6 +404,8 @@ def collect(request):
             result["mutation"] = mutation
         if rich:
             result["rich"] = rich
+        if quota_observations is not None:
+            result["quotaObservations"] = quota_observations
         return result
     except Failure as error:
         result = {"error": error.message, "code": error.code}

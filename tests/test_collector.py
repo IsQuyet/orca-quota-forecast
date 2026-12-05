@@ -159,6 +159,21 @@ class ManagementTests(unittest.TestCase):
         self.assertTrue(result["authRejected"])
         self.assertEqual(len(self.calls), 1)
 
+    def test_quota_batch_reads_every_account_and_keeps_provider_failures_local(self):
+        result = collector.collect({"profile": self.profile, "operation": "quota-batch", "identities": [{"name": "fixture.json", "authIndex": "fixture"}]})
+        self.assertEqual(len(result["quotaObservations"]), 1)
+        self.assertEqual(result["quotaObservations"][0]["identity"]["authIndex"], "fixture")
+        self.assertEqual(result["quotaObservations"][0]["rich"]["plan"], "Pro 200")
+        relays = [x[1] for x in self.calls if x[0] == "POST"]
+        self.assertEqual(len(relays), 2)
+        self.assertTrue(all(x["authIndex"] == "fixture" for x in relays))
+
+    def test_quota_batch_management_auth_rejection_stops_all_results(self):
+        self.reject = True
+        result = collector.collect({"profile": self.profile, "operation": "quota-batch", "identities": [{"name": "fixture.json", "authIndex": "fixture"}]})
+        self.assertTrue(result["authRejected"])
+        self.assertNotIn("quotaObservations", result)
+
     def test_rich_uses_only_fixed_get_relay(self):
         result = collector.collect({"profile": self.profile, "operation": "rich", "identity": {"name": "fixture.json", "authIndex": "fixture"}})
         relays = [x[1] for x in self.calls if x[0] == "POST"]

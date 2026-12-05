@@ -161,7 +161,7 @@ test('stale counts are unknown and account percentages are never aggregated', as
   snapshot.accounts.push({ ...account, key: 'entry-b', email: account.email, disabled: true, available: false });
   const prefs = { mode: 'compact' as const, selected: {} };
   assert.match(summary('codex', snapshot, prefs, 'Local').text, /1\/2/);
-  assert.match(summary('codex', snapshot, prefs, 'Local').tooltip, /a@example.test · Account 1/);
+  assert.match(summary('codex', snapshot, prefs, 'Local').tooltip, /^a@example.test · N\/A$/);
   snapshot.observedAt = Date.now() - 120001;
   assert.equal(isFresh(snapshot), false);
   assert.match(summary('codex', snapshot, prefs, 'Local').text, /—\/—.*Stale/);
@@ -184,11 +184,11 @@ test('Remote Claude status fits Orca tooltip limits with real metadata lengths',
     const status = summary('claude', snapshot, { mode: 'detailed' }, 'Remote', now);
     assert.ok(status.text.length <= 64);
     assert.ok(status.tooltip.length <= 256, `Orca rejects tooltip length ${status.tooltip.length}`);
-    assert.match(status.tooltip, /^a{35} · Account 1/);
+    assert.match(status.tooltip, /^a{35} · Unavailable/);
     snapshot.accounts[0]!.name = '🦊'.repeat(512);
     const long = summary('claude', snapshot, { mode: 'detailed' }, 'H'.repeat(100), now);
     assert.ok(long.tooltip.length <= 256);
-    assert.match(long.tooltip, /^a{35} · Account 1/);
+    assert.match(long.tooltip, /^a{35} · Unavailable/);
     assert.ok(!/[\uD800-\uDFFF]/u.test(long.tooltip));
     snapshot.error = '🦊'.repeat(200);
     const stale = summary('claude', snapshot, { mode: 'detailed' }, 'Remote', now);
@@ -254,7 +254,8 @@ test('long account metadata cannot hide stale, passed-reset or failure warnings'
         assert.ok(value.tooltip.length <= 256);
         assert.ok(!/[\uD800-\uDFFF]/u.test(value.tooltip));
         assert.match(value.tooltip, /99% used.*reset passed.*Updated 3d ago/);
-        assert.match(value.tooltip, /Account 1/);
+        assert.match(value.tooltip, /99% used/);
+        assert.doesNotMatch(value.tooltip, /Account [0-9]+/);
         if (rejected) assert.match(value.tooltip, /Could not authenticate/);
         else if (error) {
           assert.match(value.tooltip, /Could not update usage/);
@@ -271,12 +272,12 @@ test('missing-email filenames never become status account labels and legacy dupl
     const snapshot = controller.view().snapshot!;
     snapshot.accounts[0]!.email = account.name;
     const prefs = { mode: 'compact' as const, selected: {} as Record<string, string> };
-    assert.equal(summary('codex', snapshot, prefs, 'Private host').tooltip, 'Account 1 · N/A');
+    assert.equal(summary('codex', snapshot, prefs, 'Private host').tooltip, 'Credential identity unavailable · N/A');
     snapshot.accounts[0]!.email = 'Unnamed credential'; snapshot.accounts[0]!.name = null;
-    assert.equal(summary('codex', snapshot, prefs, 'Private host').tooltip, 'Account 1 · N/A');
+    assert.equal(summary('codex', snapshot, prefs, 'Private host').tooltip, 'Credential identity unavailable · N/A');
     snapshot.accounts = [structuredClone(account), { ...structuredClone(account), key: 'entry-b' }];
     prefs.selected['local:codex'] = 'entry-b';
-    assert.equal(summary('codex', snapshot, prefs, 'Private host').tooltip, 'a@example.test · Account 1 · N/A');
+    assert.equal(summary('codex', snapshot, prefs, 'Private host').tooltip, 'a@example.test · N/A');
   } finally { controller.dispose(); }
 });
 
@@ -391,7 +392,7 @@ test('obsolete unavailable status selection is ignored and zero-available fallba
     snapshot.accounts[1]!.available = false; snapshot.accounts[1]!.disabled = true;
     const fallback = summary('codex', snapshot, { mode: 'compact' }, 'Private host', now);
     assert.match(fallback.text, /0\/2 · 100% used/);
-    assert.match(fallback.tooltip, /Account 1.*Limit reached/);
+    assert.match(fallback.tooltip, /a@example\.test.*Limit reached/);
   } finally { controller.dispose(); }
 });
 
@@ -608,7 +609,10 @@ test('Remote Disabled Claude 31% can be enabled after a queued quota-only read w
 
 test('initial and rich loading are published before completion while previous accounts remain visible', async () => {
   let release!: () => void; let started!: () => void;
-  const controller = new Controller(profiles, memory(), async () => { started(); await new Promise<void>(resolve => { release = resolve; }); return good(); });
+  const controller = new Controller(profiles, memory(), async request => {
+    if (request.operation !== 'quota-batch') { started(); await new Promise<void>(resolve => { release = resolve; }); }
+    return good();
+  });
   try {
     await controller.initialize();
     let ready = new Promise<void>(resolve => { started = resolve; });
@@ -695,7 +699,7 @@ test('uncertain mutation verification cannot coalesce onto a pre-write backgroun
     releaseRead(); await writeReady; await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(verified, false, 'a fresh pre-write read is not mutation verification');
     releaseWrite(); await Promise.all([read, write, verification]);
-    assert.deepEqual(operations, ['read', 'read', 'toggle', 'read']);
+    assert.deepEqual(operations, ['read', 'quota-batch', 'read', 'toggle', 'read', 'quota-batch']);
     assert.equal(controller.view().snapshot!.accounts[0]!.disabled, true);
   } finally { releaseRead?.(); releaseWrite?.(); await Promise.allSettled([read, write, verification]); controller.dispose(); }
 });
@@ -816,5 +820,28 @@ test('unavailable quota status stays N/A while account loading and zero remain d
     assert.match(summary('codex', snapshot, { mode: 'compact' }, 'Fixture', now).text, /0% used/);
     snapshot.observedAt = null; snapshot.readState = 'loading';
     assert.equal(summary('codex', snapshot, { mode: 'compact' }, 'Fixture', now).text, 'Codex · Checking…');
+  } finally { controller.dispose(); }
+});
+
+test('Direct credential refresh retrieves every quota once and reuses the rich cache', async () => {
+  const directProfiles = parseProfiles(JSON.stringify([{ id: 'remote', label: 'Remote', transport: 'direct', baseUrl: 'https://cpa.example.test' }]));
+  const calls: string[] = [];
+  const transport = async (request: CollectorRequest): Promise<CollectorResult> => {
+    calls.push(request.operation);
+    if (request.operation === 'quota-batch') return {
+      accounts: [structuredClone(account)], observedAt: Date.now(),
+      quotaObservations: [{ identity: structuredClone(account.identity), rich: { windows: [{ id: 'weekly', label: 'Weekly', minutes: 10080, usedPercent: 27, resetAt: Date.now() + 86400000, observedAt: Date.now() }], observedAt: Date.now() } }],
+    };
+    return good();
+  };
+  const controller = new Controller(directProfiles, memory(), transport);
+  await controller.initialize();
+  try {
+    await controller.select('remote');
+    assert.deepEqual(calls, ['read', 'quota-batch']);
+    assert.equal(controller.view().snapshot!.accounts[0]!.rich!.windows[0]!.usedPercent, 27);
+    await controller.refresh();
+    assert.deepEqual(calls, ['read', 'quota-batch', 'read']);
+    assert.equal(controller.view().snapshot!.accounts[0]!.rich!.windows[0]!.usedPercent, 27);
   } finally { controller.dispose(); }
 });
