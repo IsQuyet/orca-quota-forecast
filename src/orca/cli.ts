@@ -10,7 +10,16 @@ type ObjectValue = Record<string, unknown>;
 function isObject(value: unknown): value is ObjectValue { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 
 class CliFailure extends Error {
-  constructor(readonly stage: string, readonly operation: CliOperation) { super('Orca CLI request failed'); }
+  constructor(readonly stage: string, readonly operation: CliOperation, readonly cliCode?: string, readonly exitCode?: number) { super('Orca CLI request failed'); }
+}
+
+function refusalCode(stdout: string): string | undefined {
+  try {
+    const response: unknown = JSON.parse(stdout);
+    if (!isObject(response) || response.ok !== false || !isObject(response.error)) return undefined;
+    const code = response.error.code;
+    return typeof code === 'string' && /^[a-z0-9_-]{1,64}$/i.test(code) ? code : undefined;
+  } catch { return undefined; }
 }
 
 async function cliJson(args: ['plugin', CliOperation, ...string[]], override?: string): Promise<unknown> {
@@ -26,9 +35,12 @@ async function cliJson(args: ['plugin', CliOperation, ...string[]], override?: s
       env, timeout: 10000, maxBuffer: 65536, windowsHide: true, shell: false,
     }, (error, stdout) => {
       if (error) {
+        const cliCode = refusalCode(String(stdout));
+        if (cliCode) { reject(new CliFailure('cli-refusal', args[1], cliCode)); return; }
         const stage = error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'output-limit'
           : error.killed || error.code === 'ETIMEDOUT' ? 'timeout' : typeof error.code === 'number' || error.signal ? 'exit' : 'spawn';
-        reject(new CliFailure(stage, args[1])); return;
+        const exitCode = typeof error.code === 'number' ? error.code : undefined;
+        reject(new CliFailure(stage, args[1], undefined, exitCode)); return;
       }
       try {
         const response: unknown = JSON.parse(stdout);
@@ -74,10 +86,19 @@ export async function openUsagePanel(log: (message: string) => void, override?: 
     log('CLIProxy Usage open: succeeded');
     return 'CLIProxy Usage opened';
   } catch (caught) {
-    const failureStage = caught instanceof CliFailure ? caught.stage : stage;
-    log(`CLIProxy Usage open: failed stage=${failureStage} operation=${caught instanceof CliFailure ? caught.operation : operation}`);
-    throw new Error(caught instanceof CliFailure && caught.stage === 'cli-missing'
+    const failure = caught instanceof CliFailure ? caught : undefined;
+    const failureStage = failure?.stage ?? stage;
+    const fields = [
+      `stage=${failureStage}`,
+      `operation=${failure?.operation ?? operation}`,
+      ...(failure?.cliCode ? [`cliCode=${failure.cliCode}`] : []),
+      ...(failure?.exitCode === undefined ? [] : [`exitCode=${failure.exitCode}`]),
+    ];
+    log(`CLIProxy Usage open: failed ${fields.join(' ')}`);
+    throw new Error(failure?.stage === 'cli-missing'
       ? 'Orca CLI was not found. Set “Orca CLI path override” in the plugin settings.'
-      : 'Could not open CLIProxy Usage panel');
+      : failure?.cliCode === 'no_workspace'
+        ? 'Open a project workspace in Orca, then try opening CLIProxy Usage again.'
+        : 'Could not open CLIProxy Usage panel');
   }
 }
