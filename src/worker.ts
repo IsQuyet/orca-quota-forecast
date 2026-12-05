@@ -1,4 +1,5 @@
 import type { JsonValue, OrcaWorkerApi, PanelRequestContext } from 'orca/worker';
+import { randomUUID } from 'node:crypto';
 import { Controller } from './service.ts';
 import { openUsagePanel } from './orca/cli.ts';
 import type { Target } from './service.ts';
@@ -87,10 +88,12 @@ export default async function activate(orca: OrcaWorkerApi) {
   handle('usage.reconcile', input => controller.reconcile(params(input).revision));
   handle('usage.configureDirect', async (input, { signal }) => {
     const value = params(input);
-    const id = value.id;
-    const label = value.label;
-    if (typeof id !== 'string' || typeof label !== 'string' || typeof value.baseUrl !== 'string') throw new Error('Enter a profile ID, label and CPA service URL.');
-    const baseUrl = canonicalBaseUrl(value.baseUrl);
+    const suppliedId = value.id;
+    if (suppliedId !== undefined && suppliedId !== null && typeof suppliedId !== 'string') throw new Error('Connection profile is invalid.');
+    const id = typeof suppliedId === 'string' && suppliedId ? suppliedId : randomUUID();
+    const baseUrl = canonicalBaseUrl(typeof value.baseUrl === 'string' && value.baseUrl.trim() ? value.baseUrl.trim() : 'http://127.0.0.1:8317');
+    const suppliedLabel = typeof value.label === 'string' ? value.label.trim() : '';
+    const label = suppliedLabel || `CPA ${new URL(baseUrl).host}`;
     const rawProfiles = await orca.settings.get('profiles');
     if (typeof rawProfiles !== 'string') throw new Error('Connection profiles could not be loaded.');
     const current = parseProfiles(rawProfiles);
@@ -110,10 +113,10 @@ export default async function activate(orca: OrcaWorkerApi) {
     controller.replaceProfiles(next);
     try {
       const result = await testDirectConnection(profile.baseUrl, key, signal);
-      return { saved: true, connected: true, accountCount: result.accountCount, message: 'CPA connection succeeded.' };
+      return { saved: true, connected: true, id, label, accountCount: result.accountCount, message: 'CPA connection succeeded.' };
     } catch (caught) {
       const message = caught instanceof DirectFailure ? directErrorMessage(caught) : 'CPA connection test failed.';
-      return { saved: true, connected: false, message };
+      return { saved: true, connected: false, id, label, message };
     }
   });
   orca.commands.register('usage.open', () => openUsagePanel(message => orca.log(message), cliPathOverride));

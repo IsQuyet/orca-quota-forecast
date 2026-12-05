@@ -19,22 +19,27 @@ async function withWorker(action: (worker: TestWorker, host: ReturnType<typeof m
   finally { await worker.deactivate(); }
 }
 
-test('Direct configuration stores the management key only in Orca secrets and tests v8 over HTTPS', async t => {
+test('Direct configuration defaults to the local CPA address and generates an editable profile name and UUID', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    assert.equal(String(input), 'https://cpa.example.test/v8/management/credentials');
+    assert.equal(String(input), 'http://127.0.0.1:8317/v8/management/credentials');
     assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer management-key-fixture');
     assert.equal(init?.redirect, 'manual');
     return fixtureResponse();
   });
   await withWorker(async (worker, host) => {
     const result = await worker.request('usage.configureDirect', {
-      id: 'remote-cpa', label: 'Remote CPA', baseUrl: 'https://cpa.example.test', apiKey: 'management-key-fixture',
-    }) as { saved: boolean; connected: boolean; accountCount: number };
-    assert.deepEqual(result, { saved: true, connected: true, accountCount: 1, message: 'CPA connection succeeded.' });
+      id: '', label: '', baseUrl: '', apiKey: 'management-key-fixture',
+    }) as { saved: boolean; connected: boolean; id: string; label: string; accountCount: number };
+    assert.equal(result.saved, true); assert.equal(result.connected, true); assert.equal(result.label, 'CPA 127.0.0.1:8317');
+    assert.match(result.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.equal(result.accountCount, 1);
     const data = host.data();
     assert.equal(Object.keys(data.secrets).length, 1);
     assert.ok(Object.values(data.secrets).includes('management-key-fixture'));
     assert.doesNotMatch(JSON.stringify(data.settings), /management-key-fixture/);
+    const profiles = JSON.parse(String(data.settings.profiles)) as { id: string; label: string; baseUrl: string }[];
+    const saved = profiles.find(profile => profile.id === result.id);
+    assert.deepEqual(saved, { id: result.id, label: result.label, transport: 'direct', baseUrl: 'http://127.0.0.1:8317' });
     assert.equal(fetch.mock.callCount(), 1);
   });
 });
