@@ -33,13 +33,13 @@ Status usage belongs to one automatically chosen account, not a provider-wide av
 
 ## Install
 
-Requires **Orca desktop 1.4.258+**. Direct profiles work on Windows, macOS and Linux without Python or SSH. They connect to a CLIProxy Management API v8 endpoint: loopback HTTP is allowed, while non-loopback services require HTTPS with normal certificate validation. Local profiles retain the Python 3.9+ collector and read **JSON-formatted configuration**, even if the filename ends in `.yaml`; general YAML is not supported.
+Requires **Orca desktop 1.4.258+**. Direct profiles work on Windows, macOS and Linux without Python. They connect to a CLIProxy Management API v8 endpoint: loopback HTTP is allowed, while non-loopback services require HTTPS with normal certificate validation. Local profiles retain the Python 3.9+ collector and read **JSON-formatted configuration**, even if the filename ends in `.yaml`; general YAML is not supported.
 
 This working tree contains unreleased fork changes. Package and install it using Orca's plugin development workflow after reviewing the source and requested capabilities; no public release or marketplace listing is implied. Open **CLIProxy: Open Usage** in the command palette, or click either status item. A Git install is named `shumkov.cliproxy-usage`; a folder install is named `local.cliproxy-usage`.
 
 ## Connect your hosts
 
-For a Windows setup without Python or SSH, open the panel's **Direct HTTP/HTTPS** section and enter a profile ID, CPA Management API base URL, and management key. The connection test reads CPA v8 credentials. The URL is kept in the profile settings; the management key is stored in Orca's protected Secret Store and bound to that profile and URL. A changed URL needs its own key. If Orca reports secure secret storage unavailable, the plugin refuses to save the key.
+For a Windows setup without installing Python, open the panel's **Direct HTTP/HTTPS** section and enter a profile ID, CPA Management API base URL, and management key. The connection test reads CPA v8 credentials. The URL is kept in the profile settings; the management key is stored in Orca's protected Secret Store and bound to that profile and URL. A changed URL needs its own key. If Orca reports secure secret storage unavailable, the plugin refuses to save the key.
 
 Use a URL such as `http://127.0.0.1:8318` when CPA is mapped to the same machine, or `https://cpa.example.test` for a remote CPA endpoint with valid TLS. Public/non-loopback HTTP is rejected. Direct profiles read credential status from CPA and request Codex and Claude quota details through CPA's v8 API-call endpoint; only these supported provider quota requests are enabled.
 
@@ -59,7 +59,6 @@ Local profiles remain configurable through **Settings → Plugins → CLIProxy U
 
 Local paths and loopback addresses are interpreted on the Orca host. The Local collector reads `remote-management.secret-key` from the host's JSON config. If that value is a stored hash rather than the plaintext management key, add `"secretPath": "~/.config/cliproxy/management-key"` to the profile. The file must contain only the plaintext key; restrict its permissions to its owner. The plugin never changes proxy configuration.
 
-When upgrading, obsolete SSH profile entries are removed from the saved profile list; existing Local and Direct entries are retained.
 
 ## What the numbers mean
 

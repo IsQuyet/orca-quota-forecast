@@ -155,19 +155,6 @@ test('host switch cancels old reads and late response cannot replace new host', 
   controller.dispose();
 });
 
-test('unresolved writes from removed SSH profiles remain visible without a retry action', async () => {
-  const revision = 'a'.repeat(64);
-  const store = memory();
-  await store.set('connections', { [revision]: {
-    profile: { id: 'old-ssh', label: 'Old remote', transport: 'ssh', target: 'user@proxy.example.test', configPath: '~/config.json', baseUrl: 'http://127.0.0.1:8318', revision },
-    rejected: false, pending: [{ key: 'credential', identity: { name: 'credential.json', authIndex: 'index' }, disabled: true, phase: 'unconfirmed' }],
-  } });
-  const controller = new Controller([], store, async () => good());
-  await controller.initialize();
-  assert.deepEqual(controller.view().unresolved, [{ revision, label: 'Old remote', count: 1, retired: true }]);
-  controller.dispose();
-});
-
 test('stale counts are unknown and account percentages are never aggregated', async () => {
   const { controller } = await setup();
   const snapshot = controller.view().snapshot!;

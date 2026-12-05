@@ -256,8 +256,7 @@ function renderNotice() {
     notice.append(button('Retry connection', () => request('usage.retryAuthentication', { revision: view.snapshot.revision })));
   }
   for (const pending of view?.unresolved ?? []) {
-    if (pending.retired) notice.append(el('p', `${pending.count} unconfirmed Enabled change(s) remain for removed SSH connection “${pending.label}”. Verify their state in CPA before changing them again.`, 'error'));
-    else notice.append(button(`Check ${pending.count} change(s) on ${pending.label}`, () => request('usage.reconcile', { revision: pending.revision })));
+    notice.append(button(`Check ${pending.count} change(s) on ${pending.label}`, () => request('usage.reconcile', { revision: pending.revision })));
   }
 }
 function stateText(account) {

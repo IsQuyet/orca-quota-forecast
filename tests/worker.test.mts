@@ -85,20 +85,6 @@ test('status and palette command classifies process failures without leaking std
   }
 });
 
-test('startup removes legacy SSH profiles but preserves supported connections', async () => {
-  const profiles = [
-    { id: 'local', label: 'Local', transport: 'local', configPath: '~/config.json', baseUrl: 'http://127.0.0.1:8318' },
-    { id: 'ssh-old', label: 'Old remote', transport: 'ssh', target: 'user@proxy.example.test', configPath: '~/config.json', baseUrl: 'http://127.0.0.1:8318' },
-    { id: 'cpa', label: 'CPA', transport: 'direct', baseUrl: 'https://cpa.example.test' },
-  ];
-  const host = mockHost({ capabilities: ['storage:own', 'settings:own'], settings: { profiles: JSON.stringify(profiles) } });
-  const worker = await mountWorker(workerModule, { host });
-  try {
-    assert.deepEqual(JSON.parse(String(host.data().settings.profiles)).map((profile: { id: string }) => profile.id), ['local', 'cpa']);
-    assert.ok(worker.logs.some(message => /Removed 1 obsolete SSH/.test(message)));
-  } finally { await worker.deactivate(); }
-});
-
 test('one failed provider status still publishes the other provider and panel state', async () => {
   const host = mockHost({ capabilities: ['storage:own', 'settings:own'], settings: { profiles: JSON.stringify([{ id: 'fixture', label: 'Fixture', transport: 'local', configPath: '/unused/config.json', baseUrl: 'http://127.0.0.1:8318' }]) } });
   const worker = await mountWorker(workerModule, { host });

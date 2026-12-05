@@ -19,7 +19,6 @@ export function parseProfiles(value: unknown): Profile[] {
   return raw.map((input: unknown) => {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Invalid connection profile');
     const x = input as ProfileInput;
-    if (x.transport === 'ssh') throw new Error('SSH profiles were removed; use Direct or Local connections.');
     if (Object.keys(x).some(key => !['id', 'label', 'transport', 'configPath', 'baseUrl', 'secretPath'].includes(key))) throw new Error('Unknown connection profile field');
     if (typeof x.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(x.id) || ids.has(x.id)) throw new Error('Profile ids must be unique lowercase names');
     ids.add(x.id);
@@ -44,15 +43,6 @@ export function parseProfiles(value: unknown): Profile[] {
     const canonical = Object.fromEntries(Object.entries(x).filter(([key]) => key !== 'label' && key !== 'revision').sort(([a], [b]) => a.localeCompare(b)));
     return { ...x, revision: createHash('sha256').update(JSON.stringify(canonical)).digest('hex') } as Profile;
   });
-}
-
-/** Removes obsolete SSH entries while preserving valid Local and Direct profiles. */
-export function migrateProfiles(value: unknown): { profiles: Profile[]; serialized: string; removedSsh: number } {
-  const raw = parseJson(value);
-  const remaining = raw.filter(input => !(input && typeof input === 'object' && !Array.isArray(input) && (input as ProfileInput).transport === 'ssh'));
-  const profiles = parseProfiles(JSON.stringify(remaining));
-  const serialized = serializeProfiles(profiles);
-  return { profiles, serialized, removedSsh: raw.length - remaining.length };
 }
 
 export function serializeProfiles(profiles: Profile[]): string {

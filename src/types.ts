@@ -48,5 +48,5 @@ export interface View {
   version: number;
   profiles: { id: string; label: string; revision: string; transport: Profile['transport']; baseUrl?: string }[];
   selectedHost: string | null; snapshot: Snapshot | null; preferences: Preferences; configurationError?: string;
-  unresolved: { revision: string; label: string; count: number; retired?: boolean }[];
+  unresolved: { revision: string; label: string; count: number }[];
 }

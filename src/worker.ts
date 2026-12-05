@@ -2,7 +2,7 @@ import type { JsonValue, OrcaWorkerApi, PanelRequestContext } from 'orca/worker'
 import { Controller } from './service.ts';
 import { openUsagePanel } from './orca/cli.ts';
 import type { Target } from './service.ts';
-import { migrateProfiles, parseProfiles, serializeProfiles } from './profiles.ts';
+import { parseProfiles, serializeProfiles } from './profiles.ts';
 import { runCollector } from './local.ts';
 import { directErrorMessage, DirectFailure } from './cpa/errors.ts';
 import { directSecretKey, canonicalBaseUrl } from './cpa/profile.ts';
@@ -34,14 +34,8 @@ export default async function activate(orca: OrcaWorkerApi) {
   };
   let profiles: ReturnType<typeof parseProfiles> = [];
   let error: string | undefined;
-  try {
-    const migrated = migrateProfiles(await orca.settings.get('profiles'));
-    profiles = migrated.profiles;
-    if (migrated.removedSsh) {
-      await orca.settings.set('profiles', migrated.serialized);
-      orca.log(`Removed ${migrated.removedSsh} obsolete SSH connection profile(s).`);
-    }
-  } catch (caught) { error = caught instanceof Error ? caught.message : 'Invalid connection profiles'; }
+  try { profiles = parseProfiles(await orca.settings.get('profiles')); }
+  catch (caught) { error = caught instanceof Error ? caught.message : 'Invalid connection profiles'; }
   const transport = async (request: Parameters<typeof runCollector>[0], signal?: AbortSignal) => {
     if (request.profile.transport !== 'direct') return runCollector(request, signal);
     try {
@@ -99,7 +93,7 @@ export default async function activate(orca: OrcaWorkerApi) {
     const baseUrl = canonicalBaseUrl(value.baseUrl);
     const rawProfiles = await orca.settings.get('profiles');
     if (typeof rawProfiles !== 'string') throw new Error('Connection profiles could not be loaded.');
-    const current = migrateProfiles(rawProfiles).profiles;
+    const current = parseProfiles(rawProfiles);
     const inputProfile = { id, label, transport: 'direct', baseUrl };
     const next = parseProfiles(JSON.stringify([...current.filter(profile => profile.id !== id).map(({ revision: _revision, ...profile }) => profile), inputProfile]));
     const profile = next.find(entry => entry.id === id);
@@ -130,14 +124,8 @@ export default async function activate(orca: OrcaWorkerApi) {
       return;
     }
     if (key !== 'profiles') return;
-    try {
-      const migrated = migrateProfiles(await orca.settings.get('profiles'));
-      controller.replaceProfiles(migrated.profiles);
-      if (migrated.removedSsh) {
-        await orca.settings.set('profiles', migrated.serialized);
-        orca.log(`Removed ${migrated.removedSsh} obsolete SSH connection profile(s).`);
-      }
-    } catch (caught) { controller.replaceProfiles([], caught instanceof Error ? caught.message : 'Invalid profiles'); }
+    try { controller.replaceProfiles(parseProfiles(await orca.settings.get('profiles'))); }
+    catch (caught) { controller.replaceProfiles([], caught instanceof Error ? caught.message : 'Invalid profiles'); }
   });
   const timer = setInterval(() => { void controller.refresh(); update(); }, 45000);
   timer.unref();

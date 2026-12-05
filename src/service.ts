@@ -65,7 +65,6 @@ export class Controller {
   private selectedId: string | null = null;
   private connections = new Map<string, Connection>();
   private journals: Record<string, Journal> = {};
-  private retiredUnresolved: { revision: string; label: string; count: number; retired: true }[] = [];
   private preferences: Preferences = { mode: 'compact' };
   private persistTail: Promise<unknown> = Promise.resolve();
   private listeners = new Set<() => void>();
@@ -85,13 +84,6 @@ export class Controller {
       for (const [revision, input] of Object.entries(saved)) {
         try {
           const journal = input as Journal;
-          const legacyProfile = journal.profile as unknown as { transport?: unknown; label?: unknown };
-          if (legacyProfile.transport === 'ssh') {
-            if (/^[a-f0-9]{64}$/.test(revision) && typeof legacyProfile.label === 'string' && Array.isArray(journal.pending) && journal.pending.length > 0) {
-              this.retiredUnresolved.push({ revision, label: legacyProfile.label, count: journal.pending.length, retired: true });
-            }
-            continue;
-          }
           const { revision: _old, ...profile } = journal.profile;
           const verified = parseProfiles(JSON.stringify([profile]))[0]!;
           if (verified.revision !== revision || !Array.isArray(journal.pending) || typeof journal.rejected !== 'boolean') continue;
@@ -156,7 +148,7 @@ export class Controller {
     return structuredClone({ version: this.version, profiles: this.profiles.map(profile => ({ id: profile.id, label: profile.label, revision: profile.revision, transport: profile.transport,
       ...(profile.transport === 'direct' ? { baseUrl: profile.baseUrl } : {}) })), selectedHost: this.selectedId,
       snapshot: this.selected() ? this.snapshot(this.selected()!) : null, preferences: this.preferences, ...(this.configurationError === undefined ? {} : { configurationError: this.configurationError }),
-      unresolved: [...Object.values(this.journals).filter(j => j.pending.length).map(j => ({ revision: j.profile.revision, label: j.profile.label, count: j.pending.length })), ...this.retiredUnresolved],
+      unresolved: Object.values(this.journals).filter(j => j.pending.length).map(j => ({ revision: j.profile.revision, label: j.profile.label, count: j.pending.length })),
     });
   }
 

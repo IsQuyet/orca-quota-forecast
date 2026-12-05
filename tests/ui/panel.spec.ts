@@ -33,16 +33,6 @@ test('shipped Orca dark tokens use the card panel surface instead of the app can
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
 });
 
-test('retired connection writes are shown for manual checking without a retry button', async ({ page }) => {
-  await fixture(page);
-  await page.evaluate(() => {
-    const host = window as unknown as { push: (patch: unknown) => void };
-    host.push({ unresolved: [{ revision: 'legacy-revision', label: 'Old connection', count: 1, retired: true }] });
-  });
-  await expect(page.getByText(/1 unconfirmed Enabled change.*Old connection.*Verify their state in CPA/)).toBeVisible();
-  await expect(page.getByRole('button', { name: /Check 1 change/ })).toHaveCount(0);
-});
-
 test('in-place host theme updates preserve panel state and pair card, secondary and accent foregrounds', async ({ page }) => {
   await page.setViewportSize({ width: 297, height: 620 });
   await fixture(page);
