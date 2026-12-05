@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "cliproxy-usage",
   "name": "CLIProxy Usage",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Codex and Claude account usage from Direct CPA and Local CLIProxy connections.",
   "repository": "https://github.com/shumkov/orca-cliproxy-usage",
   "execution": "trusted-worker",
