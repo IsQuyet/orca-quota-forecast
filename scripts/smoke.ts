@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import { parseProfiles, runCollector } from '../src/transport.ts';
+import { parseProfiles } from '../src/profiles.ts';
+import { runCollector } from '../src/local.ts';
 
 // Explicit opt-in read probe; never connects to a built-in host list.
 const [file, id] = process.argv.slice(2);

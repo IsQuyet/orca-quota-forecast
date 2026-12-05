@@ -5,11 +5,12 @@ import { resolve as resolvePath } from 'node:path';
 import { Controller } from './service.ts';
 import { OperationFailure } from './failure.ts';
 import type { Target } from './service.ts';
-import { parseProfiles, runCollector } from './transport.ts';
+import { migrateProfiles, parseProfiles, serializeProfiles } from './profiles.ts';
+import { runCollector } from './local.ts';
 import { directErrorMessage, DirectFailure, directSecretKey, runDirect, testDirectConnection, canonicalBaseUrl } from './direct.ts';
 import { discoverOrcaCli } from './platform.ts';
 import { summary } from './summary.ts';
-import type { Profile, Store } from './types.ts';
+import type { Store } from './types.ts';
 import { assertJson, toJson } from './json.mjs';
 
 let cleanup: (() => void) | undefined;
@@ -32,19 +33,21 @@ function target(input: unknown): Target {
   return { profileId, revision, snapshotId, key };
 }
 
-function serializedProfiles(profiles: Profile[]): string {
-  return JSON.stringify(profiles.map(({ revision: _revision, ...profile }) => profile));
-}
-
 export default async function activate(orca: OrcaWorkerApi) {
   const store: Store = {
     get: key => orca.storage.get(key),
     set: async (key, value) => { await orca.storage.set(key, toJson(value)); },
   };
-  let profiles: Profile[] = [];
+  let profiles: ReturnType<typeof parseProfiles> = [];
   let error: string | undefined;
-  try { profiles = parseProfiles(await orca.settings.get('profiles')); }
-  catch (caught) { error = caught instanceof Error ? caught.message : 'Invalid connection profiles'; }
+  try {
+    const migrated = migrateProfiles(await orca.settings.get('profiles'));
+    profiles = migrated.profiles;
+    if (migrated.removedSsh) {
+      await orca.settings.set('profiles', migrated.serialized);
+      orca.log(`Removed ${migrated.removedSsh} obsolete SSH connection profile(s).`);
+    }
+  } catch (caught) { error = caught instanceof Error ? caught.message : 'Invalid connection profiles'; }
   const transport = async (request: Parameters<typeof runCollector>[0], signal?: AbortSignal) => {
     if (request.profile.transport !== 'direct') return runCollector(request, signal);
     try {
@@ -102,7 +105,7 @@ export default async function activate(orca: OrcaWorkerApi) {
     const baseUrl = canonicalBaseUrl(value.baseUrl);
     const rawProfiles = await orca.settings.get('profiles');
     if (typeof rawProfiles !== 'string') throw new Error('Connection profiles could not be loaded.');
-    const current = parseProfiles(rawProfiles);
+    const current = migrateProfiles(rawProfiles).profiles;
     const inputProfile = { id, label, transport: 'direct', baseUrl };
     const next = parseProfiles(JSON.stringify([...current.filter(profile => profile.id !== id).map(({ revision: _revision, ...profile }) => profile), inputProfile]));
     const profile = next.find(entry => entry.id === id);
@@ -115,7 +118,7 @@ export default async function activate(orca: OrcaWorkerApi) {
     if (key) await orca.secrets.set(slot, key);
     else key = await orca.secrets.get(slot);
     if (!key) throw new Error(directErrorMessage(new DirectFailure('missing-key')));
-    await orca.settings.set('profiles', serializedProfiles(next));
+    await orca.settings.set('profiles', serializeProfiles(next));
     controller.replaceProfiles(next);
     try {
       const result = await testDirectConnection(profile.baseUrl, key, signal);
@@ -173,8 +176,14 @@ export default async function activate(orca: OrcaWorkerApi) {
       return;
     }
     if (key !== 'profiles') return;
-    try { controller.replaceProfiles(parseProfiles(await orca.settings.get('profiles'))); }
-    catch (caught) { controller.replaceProfiles([], caught instanceof Error ? caught.message : 'Invalid profiles'); }
+    try {
+      const migrated = migrateProfiles(await orca.settings.get('profiles'));
+      controller.replaceProfiles(migrated.profiles);
+      if (migrated.removedSsh) {
+        await orca.settings.set('profiles', migrated.serialized);
+        orca.log(`Removed ${migrated.removedSsh} obsolete SSH connection profile(s).`);
+      }
+    } catch (caught) { controller.replaceProfiles([], caught instanceof Error ? caught.message : 'Invalid profiles'); }
   });
   const timer = setInterval(() => { void controller.refresh(); update(); }, 45000);
   timer.unref();

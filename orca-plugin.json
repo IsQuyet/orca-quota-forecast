@@ -3,7 +3,7 @@
   "id": "cliproxy-usage",
   "name": "CLIProxy Usage",
   "version": "0.1.1",
-  "description": "Codex and Claude account usage across direct, local and SSH-connected CLIProxy hosts.",
+  "description": "Codex and Claude account usage from Direct CPA and Local CLIProxy connections.",
   "repository": "https://github.com/shumkov/orca-cliproxy-usage",
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -56,7 +56,7 @@
         "title": "Connection profiles",
         "type": "string",
         "multiline": true,
-        "description": "JSON array of Direct HTTP/HTTPS, Local and SSH profiles. Direct profiles store only the service URL here; their management keys are stored in Orca secure secrets. Local/SSH profiles read configuration and secret files on the selected host.",
+        "description": "JSON array of Direct HTTP/HTTPS and Local profiles. Direct profiles store only the service URL here; their management keys are stored in Orca secure secrets. Local profiles read configuration and optional secret files on this machine.",
         "default": "[\n  {\n    \"id\": \"local\",\n    \"label\": \"Local\",\n    \"transport\": \"local\",\n    \"configPath\": \"~/.cli-proxy-api/config.yaml\",\n    \"baseUrl\": \"http://127.0.0.1:8318\"\n  }\n]"
       },
       {
@@ -76,7 +76,7 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "CLIProxy Usage: Codex and Claude usage across local and SSH hosts, with an illustrative quota gauge."
+    "alt": "CLIProxy Usage: Codex and Claude quota from direct CPA and local connections, with an illustrative gauge."
   },
   "screenshots": [
     {

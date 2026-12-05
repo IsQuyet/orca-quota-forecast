@@ -65,7 +65,7 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(len(value["resetEntitlements"]["expiresAt"]), 1)
 
 
-@unittest.skipIf(sys.platform == "win32", "Local/SSH collector integration requires POSIX config paths")
+@unittest.skipIf(sys.platform == "win32", "Local collector integration requires POSIX config paths")
 class ManagementTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

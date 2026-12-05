@@ -2,14 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OperationFailure } from '../src/failure.ts';
 import { Controller } from '../src/service.ts';
-import { commandFor, parseProfiles } from '../src/transport.ts';
+import { commandFor } from '../src/local.ts';
+import { parseProfiles } from '../src/profiles.ts';
 import { displayWindows, isFresh, summary } from '../src/summary.ts';
 import { strictJson } from './strict-json.ts';
 import type { Account, CollectorRequest, CollectorResult, Store } from '../src/types.ts';
 
 const profiles = parseProfiles(JSON.stringify([
   { id: 'local', label: 'Local', transport: 'local', configPath: '~/config.json', baseUrl: 'http://127.0.0.1:8318' },
-  { id: 'remote', label: 'Remote', transport: 'ssh', target: 'user@proxy.example.test', configPath: '~/config.json', baseUrl: 'http://127.0.0.1:8318' },
+  { id: 'remote', label: 'Remote CPA', transport: 'direct', baseUrl: 'https://cpa.example.test' },
 ]));
 const account = { key: 'entry-a', identity: { name: 'a.json', authIndex: 'a' }, provider: 'codex', email: 'a@example.test', name: 'a.json',
   disabled: false, available: true, status: 'active', requiresSignIn: false, quotaBlocked: false, unavailable: false,
@@ -155,19 +156,28 @@ test('host switch cancels old reads and late response cannot replace new host', 
   controller.dispose();
 });
 
-test('profiles reject shell/SSH options and non-loopback management routes', () => {
-  const base = { id: 'test', label: 'Test', transport: 'ssh', target: 'user@proxy.example.test', configPath: '~/x; $(touch y)', baseUrl: 'http://127.0.0.1:8318' };
-  const valid = parseProfiles(JSON.stringify([base]))[0]!;
-  const command = commandFor(valid);
-  assert.equal(command.program, '/usr/bin/ssh');
-  assert.ok(command.args.includes('StrictHostKeyChecking=yes'));
-  assert.ok(!command.args.join(' ').includes(base.configPath));
-  for (const target of ['-oProxyCommand=evil', 'host;id', 'host\ncommand', 'x@-host']) {
-    assert.throws(() => parseProfiles(JSON.stringify([{ ...base, target }])));
+test('profiles reject removed SSH transport and unsafe Direct URLs', () => {
+  const local = { id: 'local-test', label: 'Local', transport: 'local', configPath: '~/config.json', baseUrl: 'http://127.0.0.1:8318' };
+  const direct = { id: 'direct-test', label: 'CPA', transport: 'direct', baseUrl: 'https://cpa.example.test' };
+  assert.equal(commandFor(parseProfiles(JSON.stringify([local]))[0]!).program, '/usr/bin/python3');
+  assert.equal(parseProfiles(JSON.stringify([direct]))[0]!.transport, 'direct');
+  assert.throws(() => parseProfiles(JSON.stringify([{ ...local, transport: 'ssh', target: 'user@host' }])));
+  for (const baseUrl of ['http://example.com:8318', 'http://user@127.0.0.1:8318', 'https://cpa.example.test/path', 'https://cpa.example.test/?q=x']) {
+    assert.throws(() => parseProfiles(JSON.stringify([{ ...direct, baseUrl }])));
   }
-  for (const baseUrl of ['http://example.com:8318', 'http://user@127.0.0.1:8318', 'http://127.0.0.1:8318/?q=x', 'http://127.0.0.1:8318/#x']) {
-    assert.throws(() => parseProfiles(JSON.stringify([{ ...base, baseUrl }])));
-  }
+});
+
+test('unresolved writes from removed SSH profiles remain visible without a retry action', async () => {
+  const revision = 'a'.repeat(64);
+  const store = memory();
+  await store.set('connections', { [revision]: {
+    profile: { id: 'old-ssh', label: 'Old remote', transport: 'ssh', target: 'user@proxy.example.test', configPath: '~/config.json', baseUrl: 'http://127.0.0.1:8318', revision },
+    rejected: false, pending: [{ key: 'credential', identity: { name: 'credential.json', authIndex: 'index' }, disabled: true, phase: 'unconfirmed' }],
+  } });
+  const controller = new Controller([], store, async () => good());
+  await controller.initialize();
+  assert.deepEqual(controller.view().unresolved, [{ revision, label: 'Old remote', count: 1, retired: true }]);
+  controller.dispose();
 });
 
 test('stale counts are unknown and account percentages are never aggregated', async () => {

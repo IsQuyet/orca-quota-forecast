@@ -5,7 +5,8 @@ import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { parseProfiles, runCollector } from '../src/transport.ts';
+import { runCollector } from '../src/local.ts';
+import { parseProfiles } from '../src/profiles.ts';
 
 const profile = parseProfiles(JSON.stringify([{ id: 'fixture', label: 'Fixture', transport: 'local', configPath: '~/fixture.json', baseUrl: 'http://127.0.0.1:8318' }]))[0]!;
 const request = { profile, operation: 'read' as const };
@@ -46,11 +47,10 @@ test('collector failures expose bounded reasons without remote diagnostic text',
   }
 });
 
-test('invalid process profiles are classified without echoing their contents', async () => {
-  const sshProfile = parseProfiles(JSON.stringify([{ id: 'fixture', label: 'Fixture', transport: 'ssh', target: 'user@host', configPath: '~/fixture.json', baseUrl: 'http://127.0.0.1:8318' }]))[0]!;
-  if (sshProfile.transport !== 'ssh') throw new Error('Expected SSH fixture');
-  await assert.rejects(runCollector({ ...request, profile: { ...sshProfile, target: 'private target' } }), (error: any) => {
-    assert.equal(error.reason, 'profile'); assert.doesNotMatch(error.message, /private/); return true;
+test('Direct profiles cannot execute through the local collector', async () => {
+  const directProfile = parseProfiles(JSON.stringify([{ id: 'direct', label: 'Direct', transport: 'direct', baseUrl: 'https://cpa.example.test' }]))[0]!;
+  await assert.rejects(runCollector({ ...request, profile: directProfile }), (error: any) => {
+    assert.equal(error.reason, 'profile'); return true;
   });
 });
 

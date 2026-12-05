@@ -13,7 +13,7 @@ export async function fixture(page: Page, theme = 'dark') {
       modelWindows: [], cooldowns: [], recent: [],
     }));
     let view: any = {
-      version: 1, profiles: [{ id: 'local', label: 'Local', revision: 'rev-local', transport: 'local' }, { id: 'remote', label: 'Remote', revision: 'rev-remote', transport: 'ssh' }],
+      version: 1, profiles: [{ id: 'local', label: 'Local', revision: 'rev-local', transport: 'local' }, { id: 'remote', label: 'Remote CPA', revision: 'rev-remote', transport: 'direct', baseUrl: 'https://cpa.example.test' }],
       selectedHost: 'local', snapshot: { profileId: 'local', revision: 'rev-local', snapshotId: 'snapshot', accounts, observedAt: now, error: null as string | null, rejected: false, fresh: true, pending: 0 },
       preferences: { mode: 'compact', selected: {} as Record<string, string> }, unresolved: [],
     };

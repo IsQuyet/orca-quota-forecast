@@ -1,8 +1,7 @@
 interface ProfileBase { id: string; label: string; baseUrl: string; revision: string }
 export type Profile =
   | (ProfileBase & { transport: 'direct' })
-  | (ProfileBase & { transport: 'local'; configPath: string; secretPath?: string })
-  | (ProfileBase & { transport: 'ssh'; configPath: string; secretPath?: string; target: string });
+  | (ProfileBase & { transport: 'local'; configPath: string; secretPath?: string });
 export interface Identity { name: string | null; authIndex: string | null }
 export interface Window {
   id?: string;
@@ -49,5 +48,5 @@ export interface View {
   version: number;
   profiles: { id: string; label: string; revision: string; transport: Profile['transport']; baseUrl?: string }[];
   selectedHost: string | null; snapshot: Snapshot | null; preferences: Preferences; configurationError?: string;
-  unresolved: { revision: string; label: string; count: number }[];
+  unresolved: { revision: string; label: string; count: number; retired?: boolean }[];
 }

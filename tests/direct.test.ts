@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canonicalBaseUrl, directSecretKey, runDirect, testDirectConnection } from '../src/direct.ts';
-import { parseProfiles } from '../src/transport.ts';
+import { parseProfiles } from '../src/profiles.ts';
 
 const directProfile = (baseUrl = 'https://cpa.example.test') => parseProfiles(JSON.stringify([
   { id: 'cpa-main', label: 'CPA Main', transport: 'direct', baseUrl },

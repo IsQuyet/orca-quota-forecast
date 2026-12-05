@@ -3,14 +3,14 @@
   <p>
     <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-86cbb0?style=flat-square"></a>
     <img alt="Orca 1.4.258 or newer" src="https://img.shields.io/badge/Orca-1.4.258%2B-96b6da?style=flat-square">
-    <img alt="macOS" src="https://img.shields.io/badge/platform-macOS-b5bac8?style=flat-square">
+    <img alt="Windows, macOS and Linux" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-b5bac8?style=flat-square">
   </p>
-  <p><strong>Keep Codex and Claude usage close to your work.</strong><br>One themed Orca panel. Local and SSH hosts. Clear limits, without the dashboard detour.</p>
+  <p><strong>Keep Codex and Claude usage close to your work.</strong><br>One themed Orca panel. Direct CPA and Local connections. Clear limits, without the dashboard detour.</p>
 </div>
 
 ## A clear view of every account
 
-Switch between a compact scan and detailed quota windows. Open an account for its plan, credits, reset information and Enabled control. Two status items keep the current account usage and reset time within reach.
+Switch between a compact scan and detailed quota windows. Open an account for its plan, credits, reset information and Enabled control. Quota meters include an even-spend pace marker comparing usage with elapsed window time; it describes pacing and does not predict an exact exhaustion time. Two status items keep the current account usage and reset time within reach.
 
 <table>
 <tr><th>Compact</th><th>Detailed</th><th>Account details</th></tr>
@@ -33,26 +33,17 @@ Status usage belongs to one automatically chosen account, not a provider-wide av
 
 ## Install
 
-Requires **Orca desktop 1.4.258+ on macOS**, `/usr/bin/python3` 3.9+ on each collection host, and a compatible CLIProxy management API (`/v0/management`). SSH profiles also need noninteractive SSH with a trusted host key. This version reads **JSON-formatted configuration**, even if the filename ends in `.yaml`; general YAML is not supported.
+Requires **Orca desktop 1.4.258+**. Direct profiles work on Windows, macOS and Linux without Python or SSH. They connect to a CLIProxy Management API v8 endpoint: loopback HTTP is allowed, while non-loopback services require HTTPS with normal certificate validation. Local profiles retain the Python 3.9+ collector and read **JSON-formatted configuration**, even if the filename ends in `.yaml`; general YAML is not supported.
 
-Install from the public repository:
-
-```fish
-orca plugin install shumkov/orca-cliproxy-usage@v0.1.1 --json
-```
-
-Orca returns an approval request for this exact source and access. Review it, then rerun the command with `--approve` and **the fingerprint Orca returned**. Do not copy another person's fingerprint. You can also install the repository through Orca's plugin UI when its listing is available.
-
-Open **CLIProxy: Open Usage** in the command palette, or click either status item. A Git install is named `shumkov.cliproxy-usage`; a folder install is named `local.cliproxy-usage`.
-
-```fish
-orca plugin open shumkov.cliproxy-usage --panel usage --json
-orca plugin update shumkov.cliproxy-usage --json
-```
+This working tree contains unreleased fork changes. Package and install it using Orca's plugin development workflow after reviewing the source and requested capabilities; no public release or marketplace listing is implied. Open **CLIProxy: Open Usage** in the command palette, or click either status item. A Git install is named `shumkov.cliproxy-usage`; a folder install is named `local.cliproxy-usage`.
 
 ## Connect your hosts
 
-In **Settings → Plugins → CLIProxy Usage**, edit **Connection profiles** as a JSON array. A new install has a Local profile and waits for you to select a host in the panel. Replace the examples with your paths and SSH alias; never put a key or token in these settings.
+For a Windows setup without Python or SSH, open the panel's **Direct HTTP/HTTPS** section and enter a profile ID, CPA Management API base URL, and management key. The connection test reads CPA v8 credentials. The URL is kept in the profile settings; the management key is stored in Orca's protected Secret Store and bound to that profile and URL. A changed URL needs its own key. If Orca reports secure secret storage unavailable, the plugin refuses to save the key.
+
+Use a URL such as `http://127.0.0.1:8318` when CPA is mapped to the same machine, or `https://cpa.example.test` for a remote CPA endpoint with valid TLS. Public/non-loopback HTTP is rejected. Direct profiles read credential status from CPA and request Codex and Claude quota details through CPA's v8 API-call endpoint; only these supported provider quota requests are enabled.
+
+Local profiles remain configurable through **Settings → Plugins → CLIProxy Usage → Connection profiles**, as a JSON array. Never put a key or token in these settings.
 
 ```json
 [
@@ -62,21 +53,13 @@ In **Settings → Plugins → CLIProxy Usage**, edit **Connection profiles** as 
     "transport": "local",
     "configPath": "~/.cli-proxy-api/config.yaml",
     "baseUrl": "http://127.0.0.1:8318"
-  },
-  {
-    "id": "remote",
-    "label": "Development",
-    "transport": "ssh",
-    "target": "user@proxy.example.test",
-    "configPath": "~/.cli-proxy-api/config.yaml",
-    "baseUrl": "http://127.0.0.1:8318"
   }
 ]
 ```
 
-Paths and loopback addresses are interpreted **on the selected host**. Your SSH alias can define its key and connection settings in `~/.ssh/config`. SSH uses batch mode and strict host-key checking; establish trust yourself before using the profile.
+Local paths and loopback addresses are interpreted on the Orca host. The Local collector reads `remote-management.secret-key` from the host's JSON config. If that value is a stored hash rather than the plaintext management key, add `"secretPath": "~/.config/cliproxy/management-key"` to the profile. The file must contain only the plaintext key; restrict its permissions to its owner. The plugin never changes proxy configuration.
 
-The collector reads `remote-management.secret-key` from the host's JSON config. If that value is a stored hash rather than the plaintext management key, add `"secretPath": "~/.config/cliproxy/management-key"` to that profile. The file must contain only the plaintext key; restrict its permissions to its owner. Keep both config and key file on that host. The plugin never changes proxy configuration.
+When upgrading, obsolete SSH profile entries are removed from the saved profile list; existing Local and Direct entries are retained.
 
 ## What the numbers mean
 
@@ -88,9 +71,9 @@ The plugin reads quota and entitlement information when supported. It does not p
 
 ## Security and access
 
-This is a **trusted-worker plugin**, not a sandboxed data theme. Approval allows its worker to run Node processes, read selected-host files and use SSH/network access with your user privileges. The declared Orca API grants are `storage:own` and `settings:own`; those grants do not sandbox the trusted worker. Install only source you trust.
+This is a **trusted-worker plugin**, not a sandboxed data theme. Approval allows its worker to run Node processes, read local configuration files, and use network access with your user privileges. Its declared Orca API grants are `storage:own`, `settings:own`, and `secrets:own`; those grants do not sandbox the trusted worker. Install only source you trust.
 
-Management keys stay on their host and are never sent to the panel. Provider tokens are not stored in plugin settings. Journals, selected host and display mode use plugin-owned storage. The collector uses literal loopback management URLs, fixed process arguments, bounded output and timeouts. Logs contain bounded categories rather than raw configuration, tokens or SSH stderr. A rejected management key is not retried automatically; correct it and choose **Retry connection**.
+Direct management keys are stored in Orca's protected Secret Store, never in plugin settings, panel state, logs or errors. Secret slots are bound to the profile and normalized service URL, so changing the address does not send an old key to a new service. Direct requests require HTTPS except for loopback, validate TLS normally, refuse redirects, and use bounded response sizes and timeouts. Provider tokens remain inside CPA's API-call handling. The Local collector reads its configuration and optional secret file from the Orca host; it uses fixed process arguments, bounded output and timeouts. A rejected CPA management key pauses automatic requests; correct the key and explicitly retry authentication.
 
 An Enabled change is sent once, then verified. If its response is lost, the switch stays uncertain until authoritative readback resolves it. Do not interpret an unconfirmed change as success or repeatedly click to resend it. See [architecture and safety](docs/ARCHITECTURE.md).
 
@@ -98,22 +81,14 @@ An Enabled change is sent once, then verified. If its response is lost, the swit
 
 | Symptom | Check |
 | --- | --- |
-| `N/A` | The management API may not expose quota for that account. Open it to request supported detail; missing data remains `N/A`. |
+| `N/A` | The management API may not expose quota for that account. Open it to request supported Codex/Claude detail; missing data remains `N/A`. |
 | Checking accounts | The first account read is pending. If it fails, the panel shows an error rather than an empty account list. |
-| Connection unavailable | Check that the host is reachable, Python exists, and the proxy is listening on the configured loopback port. For SSH, verify noninteractive access and trusted host keys. |
-| Authentication failed | Correct the management key on that host, then use Retry connection. A provider sign-in warning is a separate condition. |
+| Connection unavailable | For Direct, check the CPA URL, management key, HTTPS certificate or local port mapping. For Local, check Python and the configured proxy endpoint. |
+| Authentication failed | For Direct, verify the CPA Management API key, then choose Retry authentication. A provider quota request failure is scoped to that account and does not invalidate the CPA key. For Local, verify the key in the local config or secret file. |
 | Enabled unavailable | Wait for an authoritative credential read, or resolve the displayed authentication/identity/uncertain-write notice. Quota refresh alone does not lock the switch. |
 | Panel does not open | Run the command above for the installed key. If identical local and Git installations coexist, remove the unused copy; ambiguous identities are refused. |
 
-Provider marks are shown in the panel. Orca's current status API accepts a fixed icon set, so status items retain provider names rather than custom logos. Some management responses omit plan/credit/reset fields; empty optional fields are hidden. General YAML, Windows/Linux Orca collection and authorization management are not implemented. Connection failures can still occur; the plugin preserves cached observations and reports failures without claiming a cause it cannot establish.
-
-## Roadmap
-
-- [ ] Add authorizations through a supported sign-in flow.
-- [ ] Delete authorizations with an explicit confirmation and verified result.
-- [ ] Broaden configuration-format and platform compatibility.
-
-Authorization add/remove is **planned, not shipped**. Follow or propose work in [Issues](https://github.com/shumkov/orca-cliproxy-usage/issues).
+Provider marks are shown in the panel. Orca's current status API accepts a fixed icon set, so status items retain provider names rather than custom logos. Some management responses omit plan/credit/reset fields; empty optional fields are hidden. The plugin does not download OAuth credential files, consume CPA Usage Queue entries, or change proxy routing. Antigravity provider quota refresh and authorization add/remove are not supported. Connection failures can still occur; the plugin preserves cached observations and reports failures without claiming a cause it cannot establish.
 
 ## Development
 
