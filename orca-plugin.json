@@ -3,7 +3,7 @@
   "id": "cliproxy-usage",
   "name": "CLIProxy Usage",
   "version": "0.1.1",
-  "description": "Codex and Claude account usage, across local and SSH-connected CLIProxy hosts.",
+  "description": "Codex and Claude account usage across direct, local and SSH-connected CLIProxy hosts.",
   "repository": "https://github.com/shumkov/orca-cliproxy-usage",
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -17,6 +17,9 @@
     },
     {
       "kind": "settings:own"
+    },
+    {
+      "kind": "secrets:own"
     }
   ],
   "contributes": {
@@ -53,8 +56,15 @@
         "title": "Connection profiles",
         "type": "string",
         "multiline": true,
-        "description": "JSON array. Only the selected host connects. Configs and secrets are read on that host. JSON-formatted proxy configs only.",
+        "description": "JSON array of Direct HTTP/HTTPS, Local and SSH profiles. Direct profiles store only the service URL here; their management keys are stored in Orca secure secrets. Local/SSH profiles read configuration and secret files on the selected host.",
         "default": "[\n  {\n    \"id\": \"local\",\n    \"label\": \"Local\",\n    \"transport\": \"local\",\n    \"configPath\": \"~/.cli-proxy-api/config.yaml\",\n    \"baseUrl\": \"http://127.0.0.1:8318\"\n  }\n]"
+      },
+      {
+        "key": "orcaPath",
+        "title": "Orca CLI path override",
+        "type": "string",
+        "description": "Optional absolute path used only by the Open Usage command. If empty, the plugin discovers Orca from the current session, PATH and standard installation locations.",
+        "default": ""
       }
     ]
   },

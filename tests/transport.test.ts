@@ -47,7 +47,9 @@ test('collector failures expose bounded reasons without remote diagnostic text',
 });
 
 test('invalid process profiles are classified without echoing their contents', async () => {
-  await assert.rejects(runCollector({ ...request, profile: { ...profile, target: 'private target' } }), (error: any) => {
+  const sshProfile = parseProfiles(JSON.stringify([{ id: 'fixture', label: 'Fixture', transport: 'ssh', target: 'user@host', configPath: '~/fixture.json', baseUrl: 'http://127.0.0.1:8318' }]))[0]!;
+  if (sshProfile.transport !== 'ssh') throw new Error('Expected SSH fixture');
+  await assert.rejects(runCollector({ ...request, profile: { ...sshProfile, target: 'private target' } }), (error: any) => {
     assert.equal(error.reason, 'profile'); assert.doesNotMatch(error.message, /private/); return true;
   });
 });

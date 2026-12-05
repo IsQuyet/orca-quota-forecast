@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, writeFile, rm, cp, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mountWorker, mockHost, type TestWorker } from 'orca/testing';
 import * as workerModule from '../src/worker.ts';
@@ -19,7 +19,8 @@ async function withOpenCommand(t: TestContext, outcome: { error?: Error; stdout:
   const previous = selectors.map(key => process.env[key]);
   for (const key of selectors) process.env[key] = 'synthetic-inherited-selector';
   const run = t.mock.method(childProcess, 'execFile', ((...args: any[]) => {
-    assert.equal(args[0], '/Applications/Orca.app/Contents/Resources/bin/orca');
+    const expectedCli = fileURLToPath(import.meta.url);
+    assert.equal(args[0], expectedCli);
     assert.equal(args[2].timeout, 10000);
     assert.equal(args[2].maxBuffer, 65536);
     assert.equal(args[2].env.ORCA_ENVIRONMENT, undefined);
@@ -43,7 +44,7 @@ async function withOpenCommand(t: TestContext, outcome: { error?: Error; stdout:
   syncBuiltinESMExports();
   let worker: TestWorker | undefined;
   try {
-    worker = await mountWorker(workerModule, { host: mockHost({ capabilities: ['storage:own', 'settings:own'], settings: { profiles: '[]' } }) });
+    worker = await mountWorker(workerModule, { host: mockHost({ capabilities: ['storage:own', 'settings:own'], settings: { profiles: '[]', orcaPath: fileURLToPath(import.meta.url) } }) });
     await action(worker); if (responses.opens !== undefined) assert.equal(opens, responses.opens);
   } finally {
     await worker?.deactivate(); run.mock.restore(); syncBuiltinESMExports();
@@ -113,7 +114,8 @@ test('one failed provider status still publishes the other provider and panel st
   } finally { await worker.deactivate(); }
 });
 
-test('real Orca worker bridge collects and verifies Enabled through the host-local process', async () => {
+test('real Orca worker bridge collects and verifies Enabled through the host-local process', async t => {
+  if (process.platform === 'win32') { t.skip('Local/SSH collector integration requires POSIX host paths'); return; }
   const temp = await mkdtemp(join(tmpdir(), 'cliproxy-worker-'));
   const configPath = join(temp, 'config.json');
   const statePath = join(temp, 'state.json');
@@ -274,7 +276,7 @@ test('cached Git status command uses real file-local inspect without an environm
   const run = t.mock.method(childProcess, 'execFile', ((program: string, args: string[], options: any, callback: any) => {
     operations.push(args[1]!);
     if (args[1] === 'inspect') {
-      assert.equal(args[2], root + '/');
+      assert.equal(resolvePath(args[2]!), resolvePath(root));
       return nativeExec(program, args, options, (error, stdout) => {
         if (!error) {
           for (const key of selectors) assert.equal(options.env[key], undefined);
@@ -295,8 +297,9 @@ test('cached Git status command uses real file-local inspect without an environm
   let worker: TestWorker | undefined;
   try {
     const module = await import(pathToFileURL(join(root, 'src/worker.ts')).href);
-    worker = await mountWorker(module, { host: mockHost({ capabilities: ['storage:own', 'settings:own'], settings: { profiles: '[]' } }) });
-    assert.equal(await worker.command('usage.open'), 'CLIProxy Usage opened');
+    worker = await mountWorker(module, { host: mockHost({ capabilities: ['storage:own', 'settings:own'], settings: { profiles: '[]', orcaPath: join(process.env.LOCALAPPDATA!, 'Programs', 'orca', 'resources', 'bin', 'orca.exe') } }) });
+    const opened = await worker.command('usage.open').catch(error => { throw new Error(`${String(error)}\n${worker!.logs.join('\n')}`); });
+    assert.equal(opened, 'CLIProxy Usage opened');
     assert.deepEqual(operations, ['inspect', 'list', 'open']);
   } finally {
     await worker?.deactivate(); run.mock.restore(); syncBuiltinESMExports();

@@ -3,6 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -64,6 +65,7 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(len(value["resetEntitlements"]["expiresAt"]), 1)
 
 
+@unittest.skipIf(sys.platform == "win32", "Local/SSH collector integration requires POSIX config paths")
 class ManagementTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

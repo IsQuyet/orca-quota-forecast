@@ -1,0 +1,140 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { canonicalBaseUrl, directSecretKey, runDirect, testDirectConnection } from '../src/direct.ts';
+import { parseProfiles } from '../src/transport.ts';
+
+const directProfile = (baseUrl = 'https://cpa.example.test') => parseProfiles(JSON.stringify([
+  { id: 'cpa-main', label: 'CPA Main', transport: 'direct', baseUrl },
+]))[0]!;
+const credentials = [{ id: 'codex-account', auth_index: 'auth-1', name: 'codex.json', provider: 'codex', email: 'dev@example.test', status: 'ready', disabled: false,
+  id_token: { chatgpt_account_id: 'org-1', plan_type: 'plus' } }];
+
+function jsonResponse(value: unknown, status = 200): Response {
+  return new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+test('Direct Base URL accepts HTTPS and loopback HTTP, rejects credential forwarding to public HTTP', () => {
+  assert.equal(canonicalBaseUrl('https://cpa.example.test/'), 'https://cpa.example.test');
+  assert.equal(canonicalBaseUrl('http://127.0.0.1:8317'), 'http://127.0.0.1:8317');
+  assert.equal(canonicalBaseUrl('http://localhost:8317'), 'http://localhost:8317');
+  assert.equal(canonicalBaseUrl('http://[::1]:8317'), 'http://[::1]:8317');
+  for (const value of ['http://cpa.example.test:8317', 'http://user:key@127.0.0.1:8317', 'https://cpa.example.test/path', 'https://cpa.example.test/?x=1', 'file:///tmp/cpa']) {
+    assert.throws(() => canonicalBaseUrl(value));
+  }
+});
+
+test('direct secret slot is bound to profile identity, URL and immutable revision', () => {
+  const first = directProfile();
+  assert.notEqual(directSecretKey(first), directSecretKey(directProfile('https://other.example.test')));
+  assert.notEqual(directSecretKey(first), directSecretKey(parseProfiles(JSON.stringify([{ id: 'other-profile', label: 'CPA Main', transport: 'direct', baseUrl: first.baseUrl }]))[0]!));
+});
+
+test('connection test reads the documented v8 credentials endpoint with a bearer key', async () => {
+  const calls: { url: string; authorization: string | null; redirect: RequestRedirect | undefined }[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    calls.push({ url: String(input), authorization: new Headers(init?.headers).get('authorization'), redirect: init?.redirect });
+    return jsonResponse({ observed_at: '2026-12-05T12:00:00Z', files: credentials });
+  };
+  const result = await testDirectConnection(directProfile().baseUrl, 'management-key-test-only', undefined, fetcher);
+  assert.deepEqual(result, { accountCount: 1 });
+  assert.equal(calls.length, 1);
+  assert.equal(new URL(calls[0]!.url).pathname, '/v8/management/credentials');
+  assert.equal(calls[0]!.authorization, 'Bearer management-key-test-only');
+  assert.equal(calls[0]!.redirect, 'manual');
+});
+
+test('direct reads never call the provider, expose raw credential fields or consume usage queues', async () => {
+  const requested: string[] = [];
+  const fetcher: typeof fetch = async input => {
+    const url = new URL(String(input)); requested.push(url.pathname);
+    return jsonResponse({ observed_at: '2026-12-05T12:00:00Z', files: credentials.map(entry => ({ ...entry, access_token: 'provider-token-secret' })) });
+  };
+  const profile = directProfile();
+  const result = await runDirect({ profile, operation: 'read' }, 'management-key-secret', undefined, fetcher);
+  assert.deepEqual(requested, ['/v8/management/credentials']);
+  assert.equal(result.accounts?.[0]?.provider, 'codex');
+  assert.equal(result.accounts?.[0]?.available, true);
+  assert.doesNotMatch(JSON.stringify(result), /provider-token-secret|management-key-secret/);
+  assert.ok(!requested.some(path => path.includes('usage/queue')));
+});
+
+test('Codex quota refresh uses only the selected credential through the documented CPA API-call route', async () => {
+  const calls: { path: string; authorization: string | null; body?: Record<string, unknown> }[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const authorization = new Headers(init?.headers).get('authorization');
+    if (url.pathname.endsWith('/credentials')) return jsonResponse({ observed_at: Date.now(), files: credentials });
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    calls.push({ path: url.pathname, authorization, body });
+    const providerBody = body.url === 'https://chatgpt.com/backend-api/wham/usage'
+      ? { plan_type: 'plus', rate_limit: { primary_window: { used_percent: 24, reset_at: 1796500000, limit_window_seconds: 18000 }, secondary_window: { used_percent: 51, reset_at: 1797000000, limit_window_seconds: 604800 } } }
+      : { credits: [{ id: 'reset-1', status: 'available', reset_type: 'codex_rate_limits', expires_at: '2026-12-06T00:00:00Z' }] };
+    return jsonResponse({ status_code: 200, body: JSON.stringify(providerBody) });
+  };
+  const profile = directProfile();
+  const result = await runDirect({ profile, operation: 'rich', identity: { name: 'codex.json', authIndex: 'auth-1' } }, 'management-key-secret', undefined, fetcher);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(call => call.path === '/v8/management/requests/api-call'));
+  assert.ok(calls.every(call => call.authorization === 'Bearer management-key-secret'));
+  assert.ok(calls.every(call => call.body?.auth_index === 'auth-1'));
+  const firstHeaders = calls[0]!.body?.header as Record<string, string>;
+  assert.equal(firstHeaders.Authorization, 'Bearer $TOKEN$');
+  assert.equal(firstHeaders['Chatgpt-Account-Id'], 'org-1');
+  assert.doesNotMatch(JSON.stringify(calls), /provider-token-secret/);
+  assert.equal(result.rich?.windows[0]?.usedPercent, 24);
+  assert.equal(result.rich?.windows[0]?.minutes, 300);
+  assert.equal(result.rich?.plan, 'Plus');
+  assert.equal(result.rich?.resetEntitlements?.available, 1);
+});
+
+test('Claude API-call percentages remain provider percentages, not fractions or token estimates', async () => {
+  const claudeEntry = { ...credentials[0], provider: 'claude', id: 'claude-account', auth_index: 'claude-1', name: 'claude.json' };
+  const profile = directProfile();
+  const fetcher: typeof fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/credentials')) return jsonResponse({ files: [claudeEntry] });
+    return jsonResponse({ status_code: 200, body: JSON.stringify({ five_hour: { utilization: 28, resets_at: '2026-12-05T16:00:00Z' }, seven_day: { utilization: 64, resets_at: '2026-12-08T00:00:00Z' } }) });
+  };
+  const result = await runDirect({ profile, operation: 'rich', identity: { name: 'claude.json', authIndex: 'claude-1' } }, 'management-key', undefined, fetcher);
+  assert.equal(result.rich?.windows[0]?.usedPercent, 28);
+  assert.equal(result.rich?.windows[1]?.usedPercent, 64);
+});
+
+test('provider 401 remains a per-account failure, while CPA management 401 pauses authentication', async () => {
+  const profile = directProfile();
+  const providerUnauthorized: typeof fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/credentials')) return jsonResponse({ files: credentials });
+    return jsonResponse({ status_code: 401, header: { 'Retry-After': ['120'] }, body: '{}' });
+  };
+  const providerFailure = await runDirect({ profile, operation: 'rich', identity: { name: 'codex.json', authIndex: 'auth-1' } }, 'management-key', undefined, providerUnauthorized);
+  assert.equal(providerFailure.authRejected, undefined);
+  assert.equal(providerFailure.rich?.error, 'The provider rejected its quota request (401); the CPA Management API key is still valid.');
+
+  const managementUnauthorized: typeof fetch = async input => new URL(String(input)).pathname.endsWith('/credentials')
+    ? jsonResponse({ files: credentials })
+    : jsonResponse({ error: 'invalid management key' }, 401);
+  const managementFailure = await runDirect({ profile, operation: 'rich', identity: { name: 'codex.json', authIndex: 'auth-1' } }, 'management-key', undefined, managementUnauthorized);
+  assert.equal(managementFailure.authRejected, true);
+});
+
+test('direct management redirects are rejected without forwarding a key to another origin', async () => {
+  const calls: string[] = [];
+  const fetcher: typeof fetch = async input => {
+    calls.push(String(input));
+    return new Response(null, { status: 302, headers: { Location: 'https://attacker.example/collect' } });
+  };
+  const result = await runDirect({ profile: directProfile(), operation: 'read' }, 'management-key-secret', undefined, fetcher);
+  assert.deepEqual(calls, ['https://cpa.example.test/v8/management/credentials']);
+  assert.equal(result.code, 'redirect');
+  assert.equal(result.authRejected, undefined);
+});
+
+test('a local non-loopback HTTP endpoint is rejected before fetch', async () => {
+  let calls = 0;
+  const fetcher: typeof fetch = async () => { calls++; return jsonResponse({ files: [] }); };
+  const profile = { ...directProfile(), baseUrl: 'http://cpa.example.test:8317' };
+  const result = await runDirect({ profile, operation: 'read' }, 'management-key-secret', undefined, fetcher);
+  assert.equal(calls, 0);
+  assert.equal(result.code, 'profile');
+});

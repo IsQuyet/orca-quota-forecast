@@ -1,4 +1,4 @@
-export type FailureReason = 'source' | 'profile' | 'cancelled' | 'spawn' | 'input' | 'timeout' | 'output-limit' | 'exit' | 'response' | 'storage';
+export type FailureReason = 'source' | 'profile' | 'cancelled' | 'spawn' | 'input' | 'timeout' | 'output-limit' | 'exit' | 'response' | 'storage' | 'cli-missing';
 export class OperationFailure extends Error {
   readonly reason: FailureReason;
   readonly exitCode?: number;
@@ -17,4 +17,15 @@ export function failureDiagnostic(operation: 'read' | 'rich', stage: 'queue' | '
   return `CLIProxy Usage failure operation=${operation} stage=${stage} reason=${failure?.reason ?? 'unexpected'} elapsedMs=${Number.isFinite(elapsed) ? Math.max(0, Math.round(elapsed)) : 0}`
     + (failure?.exitCode === undefined ? '' : ` exitCode=${failure.exitCode}`)
     + (failure?.signal === undefined ? '' : ` signal=${failure.signal}`);
+}
+
+/** Actionable, secret-free text for failures whose cause is a missing local tool or an invalid profile. */
+export function failureMessage(error: unknown): string | undefined {
+  if (!(error instanceof OperationFailure)) return undefined;
+  switch (error.reason) {
+    case 'profile': return 'This connection profile is invalid. Review its settings.';
+    case 'source': return 'The plugin collector could not be loaded. Reinstall the plugin.';
+    case 'cli-missing': return 'The Orca CLI was not found. Set “Orca CLI path override” in the plugin settings.';
+    default: return undefined;
+  }
 }

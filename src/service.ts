@@ -1,4 +1,4 @@
-import { OperationFailure, failureDiagnostic } from './failure.ts';
+import { OperationFailure, failureDiagnostic, failureMessage } from './failure.ts';
 import { randomUUID } from 'node:crypto';
 import { isFresh } from './summary.ts';
 import { parseProfiles } from './transport.ts';
@@ -145,7 +145,8 @@ export class Controller {
     return snapshot;
   }
   view(): View {
-    return structuredClone({ version: this.version, profiles: this.profiles.map(({ id, label, revision }) => ({ id, label, revision })), selectedHost: this.selectedId,
+    return structuredClone({ version: this.version, profiles: this.profiles.map(profile => ({ id: profile.id, label: profile.label, revision: profile.revision, transport: profile.transport,
+      ...(profile.transport === 'direct' ? { baseUrl: profile.baseUrl } : {}) })), selectedHost: this.selectedId,
       snapshot: this.selected() ? this.snapshot(this.selected()!) : null, preferences: this.preferences, ...(this.configurationError === undefined ? {} : { configurationError: this.configurationError }),
       unresolved: Object.values(this.journals).filter(j => j.pending.length).map(j => ({ revision: j.profile.revision, label: j.profile.label, count: j.pending.length })),
     });
@@ -230,7 +231,7 @@ export class Controller {
           stage = 'reconcile'; if (epoch === connection.epoch) await this.reconcileFromSnapshot(connection);
         } catch (error) {
           this.report('read', stage, error, started);
-          if (epoch === connection.epoch) { connection.error = 'Host transport unavailable; last data is stale'; this.changed(); }
+          if (epoch === connection.epoch) { connection.error = failureMessage(error) ?? 'Host transport unavailable; last data is stale'; this.changed(); }
         }
       }).catch(error => {
         this.report('read', 'queue', error, queuedAt);
@@ -248,11 +249,12 @@ export class Controller {
     return this.view();
   }
 
-  async details(target: Target, callerSignal?: AbortSignal) {
+  async details(target: Target, callerSignal?: AbortSignal, force = false) {
     if (callerSignal?.aborted) throw new Error('Request cancelled');
     const { connection, account } = this.assertTarget(target);
+    if (force && connection.loadingDetails.has(account.key)) return this.view();
     const cached = connection.rich.get(account.key);
-    if (cached && Date.now() < Math.max(cached.fetchedAt + 300000, cached.value.retryAt ?? 0)) return this.view();
+    if (cached && (Date.now() < (cached.value.retryAt ?? 0) || (!force && Date.now() < cached.fetchedAt + 300000))) return this.view();
     const epoch = connection.epoch;
     connection.loadingDetails.set(account.key, (connection.loadingDetails.get(account.key) ?? 0) + 1);
     this.changed();
@@ -260,7 +262,7 @@ export class Controller {
       if (callerSignal?.aborted) throw new Error('Request cancelled');
       this.assertTarget(target);
       const current = connection.rich.get(account.key);
-      if (current && Date.now() < Math.max(current.fetchedAt + 300000, current.value.retryAt ?? 0)) return;
+      if (current && (Date.now() < (current.value.retryAt ?? 0) || (!force && Date.now() < current.fetchedAt + 300000))) return;
       const started = Date.now(); let stage: 'transport' | 'apply' | 'rich' = 'transport';
       try {
         const result = await this.transport({ profile: connection.journal.profile, operation: 'rich', identity: account.identity }, callerSignal ? AbortSignal.any([signal, callerSignal]) : signal);
@@ -279,7 +281,7 @@ export class Controller {
         }
       } catch (error) {
         this.report('rich', stage, error, started);
-        if (epoch === connection.epoch && !callerSignal?.aborted) { connection.error = 'Host transport unavailable; last data is stale'; this.changed(); }
+        if (epoch === connection.epoch && !callerSignal?.aborted) { connection.error = failureMessage(error) ?? 'Host transport unavailable; last data is stale'; this.changed(); }
       }
     }); } finally {
       const remaining = (connection.loadingDetails.get(account.key) ?? 1) - 1;
