@@ -370,55 +370,57 @@ function renderQuotaForecast(accounts) {
   const scaleMax = (leading <= 1 ? 1 : leading <= 2 ? 2 : leading <= 5 ? 5 : 10) * magnitude;
   const x = at => 8 + (at - pool.points[0].at) / (latest - pool.points[0].at || 1) * 344;
   const y = value => 140 - Math.max(0, Math.min(scaleMax, value)) / scaleMax * 112;
+  const plot = el('div', undefined, 'forecast-plot');
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.classList.add('forecast-chart');
-  svg.setAttribute('viewBox', '0 0 360 174'); svg.setAttribute('role', 'img');
+  svg.setAttribute('viewBox', '0 0 360 174'); svg.setAttribute('role', 'group');
   svg.setAttribute('aria-label', `${periodLabel(pool.period)} total remaining capacity over time`);
-  const title = document.createElementNS(svg.namespaceURI, 'title'); title.textContent = `${periodLabel(pool.period)} remaining capacity`; svg.append(title);
+  const title = document.createElementNS(svg.namespaceURI, 'title'); title.textContent = `${periodLabel(pool.period)} remaining capacity; focus a band to inspect its credential`; svg.append(title);
   for (const value of [scaleMax / 2, scaleMax]) {
     const grid = document.createElementNS(svg.namespaceURI, 'line'); grid.setAttribute('x1', '8'); grid.setAttribute('x2', '352'); grid.setAttribute('y1', String(y(value))); grid.setAttribute('y2', String(y(value))); grid.setAttribute('class', 'forecast-grid'); svg.append(grid);
   }
   const baseline = document.createElementNS(svg.namespaceURI, 'line'); baseline.setAttribute('x1', '8'); baseline.setAttribute('x2', '352'); baseline.setAttribute('y1', String(y(0))); baseline.setAttribute('y2', String(y(0))); baseline.setAttribute('class', 'forecast-baseline'); svg.append(baseline);
   const series = pool.points[0].segments;
+  const paths = new Map();
   for (const [index, segment] of series.entries()) {
     const area = document.createElementNS(svg.namespaceURI, 'path'); area.setAttribute('d', areaPath(pool.points, index, x, y));
     area.setAttribute('class', 'forecast-band'); area.dataset.active = String(segment.key === pool.recentKey); area.dataset.account = segment.key;
-    area.setAttribute('tabindex', '0'); area.setAttribute('aria-label', `${segment.plan} · ${segment.label} · ${Math.round(segment.remainingPercent)}% remaining`);
-    const areaTitle = document.createElementNS(svg.namespaceURI, 'title'); areaTitle.textContent = `${segment.plan} · ${segment.label} · ${Math.round(segment.remainingPercent)}% remaining`; area.append(areaTitle);
-    svg.append(area);
+    area.setAttribute('tabindex', '0'); area.setAttribute('role', 'img'); area.setAttribute('aria-label', `${segment.plan} · ${segment.label}`);
+    paths.set(segment.key, area); svg.append(area);
+  }
+  const showTooltip = (area, clientX, clientY) => {
+    const bounds = svg.getBoundingClientRect();
+    const fraction = Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width));
+    const at = pool.points[0].at + fraction * (latest - pool.points[0].at);
+    const point = [...pool.points].reverse().find(item => item.at <= at) ?? pool.points[0];
+    const segment = point.segments.find(item => item.key === area.dataset.account);
+    if (!segment) return;
+    tooltip.textContent = `${segment.plan} · ${segment.label} · ${Math.round(segment.remainingPercent)}% remaining`;
+    tooltip.hidden = false;
+    const left = Math.max(4, Math.min(bounds.width - tooltip.offsetWidth - 4, clientX - bounds.left + 10));
+    const top = Math.max(2, Math.min(bounds.height - 30, clientY - bounds.top - 28));
+    tooltip.style.left = `${left}px`; tooltip.style.top = `${top}px`;
+  };
+  const tooltip = el('div', undefined, 'forecast-tooltip'); tooltip.id = 'forecast-tooltip'; tooltip.setAttribute('role', 'tooltip'); tooltip.hidden = true;
+  for (const [key, area] of paths) {
+    area.setAttribute('aria-describedby', tooltip.id);
+    area.addEventListener('pointermove', event => showTooltip(area, event.clientX, event.clientY));
+    area.addEventListener('pointerleave', () => { tooltip.hidden = true; });
+    area.addEventListener('focus', () => {
+      const bounds = svg.getBoundingClientRect(); showTooltip(area, bounds.left + bounds.width * .5, bounds.top + 24);
+    });
+    area.addEventListener('blur', () => { tooltip.hidden = true; });
   }
   const nowValue = Math.round(pool.points[0].value);
   const label = document.createElementNS(svg.namespaceURI, 'text'); label.setAttribute('x', '8'); label.setAttribute('y', String(Math.max(18, y(pool.points[0].value) - 8))); label.setAttribute('class', 'forecast-current-label'); label.textContent = `${nowValue}% now`; svg.append(label);
   const axis = document.createElementNS(svg.namespaceURI, 'line'); axis.setAttribute('x1', '8'); axis.setAttribute('x2', '352'); axis.setAttribute('y1', '158'); axis.setAttribute('y2', '158'); axis.setAttribute('class', 'forecast-time-axis'); svg.append(axis);
-  const ticks = [0, .25, .5, .75, 1].map(fraction => ({ at: pool.points[0].at + (latest - pool.points[0].at) * fraction, fraction }));
-  for (const tick of ticks) {
-    const mark = document.createElementNS(svg.namespaceURI, 'line'); mark.setAttribute('x1', String(x(tick.at))); mark.setAttribute('x2', String(x(tick.at))); mark.setAttribute('y1', '155'); mark.setAttribute('y2', '162'); mark.setAttribute('class', 'forecast-time-tick'); svg.append(mark);
-    const text = document.createElementNS(svg.namespaceURI, 'text'); text.setAttribute('x', String(x(tick.at))); text.setAttribute('y', '173'); text.setAttribute('text-anchor', tick.fraction === 0 ? 'start' : tick.fraction === 1 ? 'end' : 'middle'); text.setAttribute('class', 'forecast-time-label'); text.textContent = tick.fraction === 0 ? 'Now' : countdown(tick.at); svg.append(text);
+  const tickTimes = [...new Set([...pool.events.map(event => event.at), latest])].sort((a, b) => a - b);
+  for (const at of tickTimes) {
+    const position = x(at); const terminal = at === latest;
+    const mark = document.createElementNS(svg.namespaceURI, 'line'); mark.setAttribute('x1', String(position)); mark.setAttribute('x2', String(position)); mark.setAttribute('y1', '151'); mark.setAttribute('y2', '162'); mark.setAttribute('class', terminal ? 'forecast-time-tick forecast-terminal-tick' : 'forecast-time-tick forecast-event-tick'); svg.append(mark);
+    const text = document.createElementNS(svg.namespaceURI, 'text'); text.setAttribute('x', String(position)); text.setAttribute('y', '173'); text.setAttribute('text-anchor', terminal ? 'end' : position < 24 ? 'start' : 'middle'); text.setAttribute('class', 'forecast-time-label'); text.textContent = terminal ? countdown(at) : `in ${countdown(at)}`; svg.append(text);
   }
-  const legend = el('ul', undefined, 'forecast-credentials');
-  for (const segment of series) {
-    const recent = segment.key === pool.recentKey;
-    const item = el('li', undefined, recent ? 'forecast-credential is-recent' : 'forecast-credential');
-    const swatch = el('span', undefined, 'forecast-swatch'); swatch.setAttribute('aria-hidden', 'true');
-    const identity = el('span', undefined, 'forecast-identity-wrap');
-    identity.append(el('span', `${segment.plan} · ${segment.label}`, 'forecast-identity'));
-    if (recent) identity.append(el('span', 'Recent', 'forecast-recent-tag'));
-    const percent = el('strong', `${Math.round(segment.remainingPercent)}%`, 'forecast-percent');
-    item.append(swatch, identity, percent); legend.append(item);
-  }
-  page.append(svg);
-  page.append(legend);
-  const timeline = el('section', undefined, 'forecast-timeline'); timeline.append(el('h3', 'Upcoming events'));
-  if (!pool.events.length) timeline.append(el('p', 'No known resets or credential recoveries before the next cycle ends.', 'forecast-empty'));
-  else {
-    const list = el('ol');
-    for (const event of pool.events) {
-      const item = el('li', undefined, event.key === pool.recentKey ? 'is-recent' : '');
-      item.append(el('time', `in ${countdown(event.at)}`), el('span', `${event.kind === 'reset' ? 'Reset' : 'Cooldown ends'} · ${event.plan} · ${event.account}`), el('strong', `${event.change >= 0 ? '+' : ''}${event.change.toFixed(1)} pp`));
-      list.append(item);
-    }
-    timeline.append(list);
-  }
-  page.append(timeline);
+  plot.append(svg, tooltip);
+  page.append(plot);
   if (pool.excluded) page.append(el('p', `${pool.excluded} credentials omitted: quota data is missing, stale, or capacity is unknown.`, 'forecast-empty'));
   content.append(page);
 }

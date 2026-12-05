@@ -906,17 +906,48 @@ test('dedicated stacked forecast uses time on X, total quota on Y, and highlight
   await expect(page.locator('.forecast-current-label')).toContainText('% now');
   await expect(page.locator('.forecast-current-label')).toContainText('48%');
   await expect(page.locator('.forecast-time-axis')).toHaveCount(1);
-  await expect(page.locator('.forecast-credentials')).toContainText('Pro 200 · pro@example.test');
-  await expect(page.locator('.forecast-credentials')).toContainText('50%');
-  await expect(page.locator('.forecast-timeline ol li')).toHaveCount(3);
-  await expect(page.locator('.forecast-timeline')).toContainText('in 3d');
+  await expect(page.locator('.forecast-credentials')).toHaveCount(0);
+  await expect(page.locator('.forecast-timeline')).toHaveCount(0);
+  await expect(chart.locator('.forecast-time-label')).toHaveCount(3);
+  await expect(chart.locator('.forecast-event-tick')).toHaveCount(2);
+  await expect(chart.locator('.forecast-terminal-tick')).toHaveCount(1);
+  const recentBand = chart.locator('.forecast-band[data-account="entry-1"]');
+  await recentBand.hover();
+  await expect(page.locator('.forecast-tooltip')).toContainText('Pro 200 · pro@example.test');
+  await expect(page.locator('.forecast-tooltip')).toContainText('50% remaining');
+  await recentBand.focus();
+  await expect(page.locator('.forecast-tooltip')).toBeVisible();
   await page.screenshot({ path: 'test-results/forecast-page-weekly-297.png', fullPage: true });
   await fiveHourTab.click();
   await expect(fiveHourTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('.forecast-timeline ol li')).toHaveCount(1);
-  await expect(page.locator('.forecast-timeline')).not.toContainText('Cooldown ends');
+  await expect(page.locator('.forecast-time-label')).toHaveCount(1);
+  await expect(page.locator('.forecast-terminal-tick')).toHaveCount(1);
   await page.getByRole('button', { name: '← Accounts', exact: true }).click();
   await expect(page.locator('.forecast-page')).toHaveCount(0);
+});
+
+test('stacked band heights scale linearly with the weighted remaining quota', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await fixture(page);
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state'); const now = Date.now();
+    const [plus, pro] = state.snapshot.accounts;
+    plus.provider = pro.provider = 'codex'; plus.plan = 'Plus'; pro.plan = 'Pro 200';
+    plus.email = 'plus@example.test'; pro.email = 'pro@example.test'; plus.available = pro.available = true;
+    const resetAt = now + 2 * 86400000;
+    plus.windows = pro.windows = [{ label: 'Weekly', minutes: 10080, usedPercent: 50, observedAt: now, resetAt }];
+    plus.recent = []; pro.recent = [];
+    state.snapshot.accounts = [plus, pro]; host.push(state);
+  });
+  await page.getByRole('button', { name: 'Quota forecast', exact: true }).click();
+  await page.getByRole('tab', { name: 'Weekly', exact: true }).click();
+  const bands = page.locator('.forecast-band');
+  const heights = await bands.evaluateAll(nodes => nodes.map(node => {
+    const path = (node as SVGPathElement).getAttribute('d')!;
+    const endpoint = path.match(/^M\s+\S+\s+\S+\s+H\s+\S+\s+V\s+([\d.]+)\s+L\s+\S+\s+([\d.]+)/)!;
+    return Math.abs(Number(endpoint[2]) - Number(endpoint[1]));
+  }));
+  expect(heights[1]! / heights[0]!).toBeCloseTo(20, 5);
 });
 
 test('the account and forecast pages render at standard width', async ({ page }) => {
