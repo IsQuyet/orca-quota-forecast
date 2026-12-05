@@ -68,7 +68,7 @@ test('CLI refusal code is logged without copying its message and gives a workspa
     error: Object.assign(new Error('private cli details'), { code: 1 }),
     stdout: JSON.stringify({ ok: false, error: { code: 'no_workspace', message: 'Workspace missing at C:\\private\\project' } }),
   }, async worker => {
-    await assert.rejects(worker.command('usage.open'), /Open a project workspace in Orca/);
+    await assert.rejects(worker.command('usage.open'), /No workspace is open\. Open a project workspace, then click the status bar item again\./);
     assert.ok(worker.logs.includes('CLIProxy Usage open: failed stage=cli-refusal operation=open cliCode=no_workspace cliDetail="Workspace missing at [path]"'));
     assert.ok(!worker.logs.join(' ').includes('C:\\private\\project'));
   });

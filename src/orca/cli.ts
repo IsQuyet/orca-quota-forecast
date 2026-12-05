@@ -105,7 +105,7 @@ export async function openUsagePanel(log: (message: string) => void, override?: 
     throw new Error(failure?.stage === 'cli-missing'
       ? 'Orca CLI was not found. Set “Orca CLI path override” in the plugin settings.'
       : failure?.cliCode === 'no_workspace'
-        ? 'Open a project workspace in Orca, then try opening CLIProxy Usage again.'
+        ? 'No workspace is open. Open a project workspace, then click the status bar item again.'
         : 'Could not open CLIProxy Usage panel');
   }
 }
