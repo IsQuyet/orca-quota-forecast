@@ -69,7 +69,10 @@ export async function readQuota(baseUrl: string, key: string, entry: JsonObject,
         const credits = Array.isArray(creditBody.credits) ? creditBody.credits.filter(object) : [];
         const available = credits.filter(item => item.reset_type === 'codex_rate_limits' && item.status === 'available' && (timestamp(item.expires_at) ?? 0) > Date.now());
         resetEntitlements = { available: available.length, applicable: available.length, expiresAt: available.map(item => timestamp(item.expires_at)) };
-      } catch { /* Reset entitlements are optional; keep quota windows when this request fails. */ }
+      } catch (error) {
+        if (error instanceof DirectFailure && (error.reason === 'auth' || error.reason === 'forbidden')) throw error;
+        /* Reset entitlements are optional; keep quota windows when this request fails. */
+      }
     }
     const plan = account.provider === 'codex' ? codexPlan(body.plan_type ?? idToken.plan_type ?? idToken.chatgpt_plan_type) : null;
     return { windows, plan, credits: providerCredits(body), ...(resetEntitlements ? { resetEntitlements } : {}), observedAt };

@@ -101,6 +101,22 @@ test('Claude API-call percentages remain provider percentages, not fractions or 
   assert.equal(result.rich?.windows[1]?.usedPercent, 64);
 });
 
+test('CPA auth rejection on optional Codex entitlement lookup pauses authentication', async () => {
+  const profile = directProfile();
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith('/credentials')) return jsonResponse({ files: credentials });
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    if (body.url === 'https://chatgpt.com/backend-api/wham/usage') {
+      return jsonResponse({ status_code: 200, body: JSON.stringify({ plan_type: 'plus', rate_limit: { primary_window: { used_percent: 24, reset_at: 1796500000, limit_window_seconds: 18000 } } }) });
+    }
+    return jsonResponse({ error: 'invalid management key' }, 401);
+  };
+  const result = await runDirect({ profile, operation: 'rich', identity: { name: 'codex.json', authIndex: 'auth-1' } }, 'management-key', undefined, fetcher);
+  assert.equal(result.authRejected, true);
+  assert.equal(result.code, 'auth');
+});
+
 test('provider 401 remains a per-account failure, while CPA management 401 pauses authentication', async () => {
   const profile = directProfile();
   const providerUnauthorized: typeof fetch = async input => {
