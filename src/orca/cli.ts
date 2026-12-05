@@ -10,15 +10,21 @@ type ObjectValue = Record<string, unknown>;
 function isObject(value: unknown): value is ObjectValue { return typeof value === 'object' && value !== null && !Array.isArray(value); }
 
 class CliFailure extends Error {
-  constructor(readonly stage: string, readonly operation: CliOperation, readonly cliCode?: string, readonly exitCode?: number) { super('Orca CLI request failed'); }
+  constructor(readonly stage: string, readonly operation: CliOperation, readonly cliCode?: string, readonly cliDetail?: string, readonly exitCode?: number) { super('Orca CLI request failed'); }
 }
 
-function refusalCode(stdout: string): string | undefined {
+function refusal(stdout: string): { code: string; detail: string | null } | undefined {
   try {
     const response: unknown = JSON.parse(stdout);
     if (!isObject(response) || response.ok !== false || !isObject(response.error)) return undefined;
     const code = response.error.code;
-    return typeof code === 'string' && /^[a-z0-9_-]{1,64}$/i.test(code) ? code : undefined;
+    if (typeof code !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(code)) return undefined;
+    const message = typeof response.error.message === 'string' ? response.error.message : '';
+    const detail = message.replace(/[\x00-\x1f\x7f]/g, ' ')
+      .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+      .replace(/(?:[A-Za-z]:\\|\\\\|\/)[^\s"'<>]*/g, '[path]')
+      .slice(0, 160).trim();
+    return { code, detail: detail || null };
   } catch { return undefined; }
 }
 
@@ -35,12 +41,12 @@ async function cliJson(args: ['plugin', CliOperation, ...string[]], override?: s
       env, timeout: 10000, maxBuffer: 65536, windowsHide: true, shell: false,
     }, (error, stdout) => {
       if (error) {
-        const cliCode = refusalCode(String(stdout));
-        if (cliCode) { reject(new CliFailure('cli-refusal', args[1], cliCode)); return; }
+        const refused = refusal(String(stdout));
+        if (refused) { reject(new CliFailure('cli-refusal', args[1], refused.code, refused.detail ?? undefined)); return; }
         const stage = error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'output-limit'
           : error.killed || error.code === 'ETIMEDOUT' ? 'timeout' : typeof error.code === 'number' || error.signal ? 'exit' : 'spawn';
         const exitCode = typeof error.code === 'number' ? error.code : undefined;
-        reject(new CliFailure(stage, args[1], undefined, exitCode)); return;
+        reject(new CliFailure(stage, args[1], undefined, undefined, exitCode)); return;
       }
       try {
         const response: unknown = JSON.parse(stdout);
@@ -92,6 +98,7 @@ export async function openUsagePanel(log: (message: string) => void, override?: 
       `stage=${failureStage}`,
       `operation=${failure?.operation ?? operation}`,
       ...(failure?.cliCode ? [`cliCode=${failure.cliCode}`] : []),
+      ...(failure?.cliDetail ? [`cliDetail=${JSON.stringify(failure.cliDetail)}`] : []),
       ...(failure?.exitCode === undefined ? [] : [`exitCode=${failure.exitCode}`]),
     ];
     log(`CLIProxy Usage open: failed ${fields.join(' ')}`);

@@ -66,11 +66,11 @@ test('status and palette command rejects a CLI JSON refusal instead of reporting
 test('CLI refusal code is logged without copying its message and gives a workspace hint', async t => {
   await withOpenCommand(t, {
     error: Object.assign(new Error('private cli details'), { code: 1 }),
-    stdout: JSON.stringify({ ok: false, error: { code: 'no_workspace', message: 'private workspace details' } }),
+    stdout: JSON.stringify({ ok: false, error: { code: 'no_workspace', message: 'Workspace missing at C:\\private\\project' } }),
   }, async worker => {
     await assert.rejects(worker.command('usage.open'), /Open a project workspace in Orca/);
-    assert.ok(worker.logs.includes('CLIProxy Usage open: failed stage=cli-refusal operation=open cliCode=no_workspace'));
-    assert.ok(!worker.logs.join(' ').includes('private'));
+    assert.ok(worker.logs.includes('CLIProxy Usage open: failed stage=cli-refusal operation=open cliCode=no_workspace cliDetail="Workspace missing at [path]"'));
+    assert.ok(!worker.logs.join(' ').includes('C:\\private\\project'));
   });
 });
 
