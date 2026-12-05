@@ -47,13 +47,20 @@ export function cyclePools(accounts, provider, now = Date.now()) {
   return [...grouped.values()].sort((a, b) => a.period - b.period).map(pool => projectPool(pool, now));
 }
 
+function recentUseAt(account, now) {
+  const dates = (account.recent ?? []).map(item => typeof item.label === 'string' ? Date.parse(item.label) : NaN)
+    .filter(at => Number.isFinite(at) && at <= now);
+  return dates.length ? Math.max(...dates) : null;
+}
+
 function projectPool(pool, now) {
   const valid = pool.members.filter(({ window }) => Number.isFinite(window.usedPercent) && window.usedPercent >= 0 && window.usedPercent <= 100 && isObservationFresh(window, now));
   const totalWeight = valid.reduce((sum, member) => sum + member.weight, 0);
   const horizon = valid.reduce((latest, { window }) => Number.isFinite(window.resetAt) && window.resetAt > now ? Math.max(latest, window.resetAt) : latest, now);
   if (!valid.length || totalWeight <= 0 || horizon <= now) return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points: [], events: [] };
 
-  const state = new Map(valid.map(member => {
+  const ordered = [...valid].sort((a, b) => credentialLabel(a.account).localeCompare(credentialLabel(b.account)) || a.account.key.localeCompare(b.account.key));
+  const state = new Map(ordered.map(member => {
     const unavailableUntil = nextCredentialAvailability(member.account, now);
     return [member, {
       remaining: 1 - member.window.usedPercent / 100,
@@ -62,11 +69,25 @@ function projectPool(pool, now) {
       resetAt: member.window.resetAt,
     }];
   }));
-  const value = () => [...state].reduce((sum, [member, item]) => sum + (item.active ? item.remaining * member.weight : 0), 0) / totalWeight * 100;
-  const points = [{ at: now, value: value() }];
+  const segments = () => ordered.map(member => {
+    const item = state.get(member);
+    const remaining = item.active ? item.remaining : 0;
+    return {
+      key: member.account.key,
+      label: credentialLabel(member.account),
+      plan: subscriptionLabel(member.account),
+      weight: member.weight,
+      remainingPercent: remaining * 100,
+      contribution: remaining * member.weight / totalWeight * 100,
+      lastUsedAt: recentUseAt(member.account, now),
+    };
+  });
+  const value = () => segments().reduce((sum, segment) => sum + segment.contribution, 0);
+  const point = at => ({ at, value: value(), segments: segments() });
+  const points = [point(now)];
   const events = [];
   const scheduled = [];
-  for (const member of valid) {
+  for (const member of ordered) {
     const item = state.get(member);
     if (Number.isFinite(item.resetAt) && item.resetAt > now && item.resetAt <= horizon) scheduled.push({ at: item.resetAt, kind: 'reset', member });
     if (item.unavailableUntil !== null && item.unavailableUntil <= horizon && Number.isFinite(item.resetAt) && item.resetAt > item.unavailableUntil) scheduled.push({ at: item.unavailableUntil, kind: 'cooldown', member });
@@ -89,11 +110,15 @@ function projectPool(pool, now) {
         item.unavailableUntil = null;
       }
       const after = item.active ? item.remaining : 0;
-      events.push({ at, kind: event.kind, plan: subscriptionLabel(event.member.account), account: credentialLabel(event.member.account), weight: event.member.weight, change: (after - before) * event.member.weight / totalWeight * 100, period: pool.period });
+      const change = (after - before) * event.member.weight / totalWeight * 100;
+      if (Math.abs(change) > 0.0001) events.push({ at, kind: event.kind, key: event.member.account.key, plan: subscriptionLabel(event.member.account), account: credentialLabel(event.member.account), weight: event.member.weight, change, period: pool.period });
     }
-    points.push({ at, value: value() });
+    points.push(point(at));
   }
-  return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points, events };
+  return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points, events, recentKey: ordered.reduce((latest, member) => {
+    const at = recentUseAt(member.account, now);
+    return at !== null && (latest === null || at > latest.at) ? { key: member.account.key, at } : latest;
+  }, null)?.key ?? null };
 }
 
 export function periodLabel(minutes) {

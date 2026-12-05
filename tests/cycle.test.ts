@@ -49,8 +49,18 @@ test('cooldown recovery affects only its own cycle while that cycle is still cur
   const week = pools.find(pool => pool.period === 10080)!;
   assert.deepEqual(month.events.map(event => event.kind), ['cooldown', 'reset']);
   assert.equal(month.events[0]!.at, now + 10 * 86400_000);
-  assert.deepEqual(week.events.map(event => event.kind), ['reset']);
-  assert.equal(week.events[0]!.at, now + 5 * 86400_000);
+  assert.deepEqual(week.events, [], 'the weekly reset occurs while its credential is still cooling down');
+});
+
+test('the latest parseable recent request identifies one credential for highlighting', () => {
+  const now = Date.now();
+  const older = account('older', 'Pro', [window(10080, 20, now + 3 * 86400_000)]);
+  const latest = account('latest', 'Max 20x', [window(10080, 50, now + 4 * 86400_000)]);
+  older.recent = [{ label: new Date(now - 60 * 60_000).toISOString(), success: 1, failed: 0 }];
+  latest.recent = [{ label: new Date(now - 5 * 60_000).toISOString(), success: 1, failed: 0 }];
+  const [pool] = cyclePools([older, latest], 'claude', now);
+  assert.equal(pool!.recentKey, 'latest');
+  assert.equal(pool!.points[0]!.segments.find(segment => segment.key === 'latest')!.lastUsedAt, now - 5 * 60_000);
 });
 
 test('stale quota observations do not produce a future capacity forecast', () => {

@@ -537,7 +537,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.getByRole('tab', { name: /Codex credentials/ }).click();
       await page.locator('svg.provider-mark').first().hover();
       expect(await page.evaluate(() => (window as any).requests.length)).toBe(count);
-      await expect(page.getByRole('img')).toHaveCount(1);
+      await expect(page.getByRole('img')).toHaveCount(0);
       expect(await page.locator('body').evaluate(node => node.scrollWidth <= innerWidth)).toBe(true);
       expect(requests.every(url => new URL(url).origin === 'http://127.0.0.1:4179')).toBe(true);
       await page.mouse.move(0, 0); await page.screenshot({ path: `test-results/provider-marks-${theme}-${width}.png` });
@@ -865,38 +865,96 @@ test('Direct configuration failures preserve every entered field including the i
   await expect(page.getByLabel('Management API key')).toHaveValue('retained-key');
 });
 
-test('cycle forecast separates quota periods and weights future recovery by subscription', async ({ page }) => {
+test('dedicated stacked forecast uses time on X, total quota on Y, and highlights recent credentials', async ({ page }) => {
+  await page.setViewportSize({ width: 297, height: 760 });
   await fixture(page);
   await page.evaluate(async () => {
     const host = window as any; const state = await host.orca.plugin.request('usage.state'); const now = Date.now();
     const first = state.snapshot.accounts[0]; const second = state.snapshot.accounts[1];
-    first.provider = 'codex'; first.plan = 'Plus'; first.available = true;
+    first.provider = 'codex'; first.plan = 'Plus'; first.email = 'plus@example.test'; first.name = 'plus.json'; first.available = false;
+    first.recent = [{ label: new Date(now - 60 * 60_000).toISOString(), success: 2, failed: 0 }];
     first.windows = [
       { id: 'session', label: '5 hours', minutes: 300, usedPercent: 50, observedAt: now, resetAt: now + 2 * 60 * 60_000 },
       { id: 'weekly', label: 'Weekly', minutes: 10080, usedPercent: 50, observedAt: now, resetAt: now + 5 * 86400_000 },
     ];
     first.cooldowns = [{ scope: 'credential', model: null, reason: 'quota', retryAt: now + 3 * 86400_000, httpStatus: 429 }];
-    second.provider = 'codex'; second.plan = 'Pro 200'; second.available = true;
+    second.provider = 'codex'; second.plan = 'Pro 200'; second.email = 'pro@example.test'; second.name = 'pro.json'; second.available = true;
+    second.recent = [{ label: new Date(now - 60_000).toISOString(), success: 2, failed: 0 }];
     second.windows = [
       { id: 'session', label: '5 hours', minutes: 300, usedPercent: 50, observedAt: now, resetAt: now + 2 * 60 * 60_000 },
       { id: 'weekly', label: 'Weekly', minutes: 10080, usedPercent: 50, observedAt: now, resetAt: now + 6 * 86400_000 },
     ];
     state.snapshot.accounts = [first, second]; host.push(state);
   });
-  const fiveHourTab = page.getByRole('tab', { name: '5-hour', exact: true });
+  await expect(page.getByRole('button', { name: 'Quota forecast', exact: true })).toBeVisible();
+  await expect(page.locator('.forecast-page')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/accounts-page-297.png', fullPage: true });
+  await page.getByRole('button', { name: 'Quota forecast', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Quota forecast', exact: true })).toBeVisible();
   const weeklyTab = page.getByRole('tab', { name: 'Weekly', exact: true });
+  const fiveHourTab = page.getByRole('tab', { name: '5-hour', exact: true });
+  await expect(fiveHourTab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.forecast-chart')).toHaveAttribute('aria-label', '5-hour total remaining capacity over time');
+  await weeklyTab.click();
   await expect(weeklyTab).toHaveAttribute('aria-selected', 'true');
-  await expect(fiveHourTab).toBeVisible();
-  await expect(page.locator('.cycle-forecasts svg')).toHaveAttribute('aria-label', 'Weekly capacity-weighted remaining quota forecast');
-  const weeklyEvents = page.locator('.cycle-events li');
-  await expect(weeklyEvents).toHaveCount(3);
-  await expect(page.locator('.cycle-events')).toContainText('Cooldown ends');
+  const chart = page.locator('.forecast-chart');
+  await expect(chart).toHaveAttribute('aria-label', 'Weekly total remaining capacity over time');
+  await expect(chart.locator('.forecast-band')).toHaveCount(2);
+  await expect(chart.locator('.forecast-band[data-active="true"]')).toHaveAttribute('data-account', 'entry-1');
+  const sizes = await chart.locator('.forecast-band').evaluateAll(nodes => nodes.map(node => (node as SVGPathElement).getBBox().height));
+  expect(sizes[1]).toBeGreaterThan(sizes[0]! * 5);
+  await expect(page.locator('.forecast-current-label')).toContainText('% now');
+  await expect(page.locator('.forecast-current-label')).toContainText('48%');
+  await expect(page.locator('.forecast-time-axis')).toHaveCount(1);
+  await expect(page.locator('.forecast-credentials')).toContainText('Pro 200 · pro@example.test');
+  await expect(page.locator('.forecast-credentials')).toContainText('50%');
+  await expect(page.locator('.forecast-timeline ol li')).toHaveCount(3);
+  await expect(page.locator('.forecast-timeline')).toContainText('in 3d');
+  await page.screenshot({ path: 'test-results/forecast-page-weekly-297.png', fullPage: true });
   await fiveHourTab.click();
   await expect(fiveHourTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('.cycle-forecasts svg')).toHaveAttribute('aria-label', '5-hour capacity-weighted remaining quota forecast');
-  await expect(page.locator('.cycle-events li')).toHaveCount(2);
-  await expect(page.locator('.cycle-events')).not.toContainText('Cooldown ends');
-  await page.screenshot({ path: 'test-results/cycle-forecast.png' });
+  await expect(page.locator('.forecast-timeline ol li')).toHaveCount(1);
+  await expect(page.locator('.forecast-timeline')).not.toContainText('Cooldown ends');
+  await page.getByRole('button', { name: '← Accounts', exact: true }).click();
+  await expect(page.locator('.forecast-page')).toHaveCount(0);
+});
+
+test('the account and forecast pages render at standard width', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await fixture(page);
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state'); const now = Date.now();
+    const [plus, pro] = state.snapshot.accounts;
+    plus.provider = pro.provider = 'codex';
+    plus.plan = 'Plus'; plus.email = 'plus@example.test'; plus.name = 'plus.json';
+    pro.plan = 'Pro 200'; pro.email = 'pro@example.test'; pro.name = 'pro.json';
+    plus.windows = pro.windows = [{ label: 'Weekly', minutes: 10080, usedPercent: 50, observedAt: now, resetAt: now + 5 * 86400000 }];
+    plus.recent = []; pro.recent = [{ label: new Date(now - 60000).toISOString(), success: 2, failed: 0 }];
+    state.snapshot.accounts = [plus, pro]; host.push(state);
+  });
+  await page.screenshot({ path: 'test-results/accounts-page-360.png', fullPage: true });
+  await page.getByRole('button', { name: 'Quota forecast', exact: true }).click();
+  await expect(page.locator('.forecast-page')).toBeVisible();
+  await page.screenshot({ path: 'test-results/forecast-page-360.png', fullPage: true });
+});
+
+test('capture credential detail and connection settings pages', async ({ page }) => {
+  await page.setViewportSize({ width: 297, height: 760 });
+  await fixture(page);
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state');
+    state.snapshot.accounts = state.snapshot.accounts.slice(0, 2);
+    state.snapshot.accounts[0].email = 'codex@example.test'; host.push(state);
+  });
+  await page.locator('[data-account="entry-1"]').click();
+  await expect(page.locator('.detail')).toBeVisible();
+  await page.screenshot({ path: 'test-results/credential-detail-page-297.png', fullPage: true });
+  await page.getByRole('button', { name: '← Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Direct CPA settings' }).click();
+  await expect(page.locator('.connection-settings')).toBeVisible();
+  await page.screenshot({ path: 'test-results/connection-settings-page-297.png', fullPage: true });
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.screenshot({ path: 'test-results/connection-settings-page-360.png', fullPage: true });
 });
 
 test('quota meter exposes the even-spend pace mark and manual refresh bypasses cache', async ({ page }) => {

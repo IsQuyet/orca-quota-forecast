@@ -11,6 +11,9 @@ let view;
 let detailKey = null;
 let selectedProvider = 'codex';
 let selectedCyclePeriod = null;
+let pageMode = 'accounts';
+let renderedPageMode = 'accounts';
+let focusAfterRender = null;
 let returnScroll = 0;
 let returnFocus = null;
 let message = '';
@@ -195,7 +198,7 @@ function renderHeader() {
 function renderConnectionSettings() {
   const section = el('section', undefined, 'connection-settings');
   section.append(el('h2', 'Direct HTTP/HTTPS'));
-  section.append(el('p', 'Connect to CPA Management API v8. Non-loopback addresses require HTTPS. The key is stored in Orca secure secrets, not plugin settings.', 'quiet small'));
+  section.append(el('p', 'CPA Management API v8 · Public addresses require HTTPS · key stored in Orca Secrets.', 'quiet small'));
   const directProfiles = (view?.profiles ?? []).filter(profile => profile.transport === 'direct');
   const profileChoice = el('select'); profileChoice.setAttribute('aria-label', 'Direct CPA profile');
   const newProfileOption = el('option', 'Add a Direct profile'); newProfileOption.value = ''; profileChoice.append(newProfileOption);
@@ -213,14 +216,14 @@ function renderConnectionSettings() {
   const labelInput = addField('label', 'Display name', 'text', 'Leave blank to use the CPA address', draft.label);
   const urlInput = addField('baseUrl', 'CPA service URL', 'url', '', draft.baseUrl);
   const key = addField('apiKey', 'Management API key', 'password', '', draft.apiKey); key.autocomplete = 'new-password';
-  profileChoice.value = draft.id;
+  profileChoice.value = directProfiles.some(profile => profile.id === draft.id) ? draft.id : '';
   profileChoice.addEventListener('change', () => {
     const selected = directProfiles.find(profile => profile.id === profileChoice.value);
     directDraft = { id: selected?.id ?? '', label: selected?.label ?? '', baseUrl: selected?.baseUrl ?? '', apiKey: '' };
     directConnectionNotice = '';
     render();
   });
-  form.append(el('p', 'Leave the address blank to use the local CPA service. The key is stored in Orca secure secrets and is required again when changing the service address.', 'quiet small'));
+  form.append(el('p', 'Blank address uses local port 8317. Blank key reuses this profile’s key; a changed address needs its own key.', 'quiet small'));
   const actions = el('div', undefined, 'connection-actions');
   const save = button('Save and test connection', () => {});
   save.type = 'submit'; actions.append(save);
@@ -292,91 +295,17 @@ function quotaWindow(window, compact = false) {
   }
   return box;
 }
-function renderCycleCharts(accounts, provider) {
-  const pools = cyclePools(accounts, provider);
-  const section = el('section', undefined, 'cycle-forecasts');
-  section.append(el('div', 'Quota by cycle', 'cycle-title'));
-  const unweighted = accounts.filter(account => account.provider === provider && subscriptionWeight(provider, account.rich?.plan ?? account.plan) == null && windows(account).some(window => Number.isFinite(window.minutes) && window.minutes > 0));
-  if (!pools.length) {
-    section.append(el('p', 'Quota forecasts appear when subscription capacity and a current quota window are available.', 'cycle-message'));
-    content.append(section);
-    return;
-  }
-  if (unweighted.length) section.append(el('p', `${unweighted.length} credentials omitted: subscription capacity is unknown.`, 'cycle-note'));
-  const periodTabs = el('div', undefined, 'cycle-period-tabs'); periodTabs.setAttribute('role', 'tablist'); periodTabs.setAttribute('aria-label', 'Quota period');
-  const selected = pools.find(pool => pool.period === selectedCyclePeriod) ?? pools[0];
-  selectedCyclePeriod = selected.period;
-  for (const pool of pools) {
-    const label = periodLabel(pool.period);
-    const tab = button(label, () => { selectedCyclePeriod = pool.period; render(); }, { className: 'cycle-period-tab', focus: `cycle-period:${pool.period}` });
-    tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(pool === selected)); tab.tabIndex = pool === selected ? 0 : -1;
-    periodTabs.append(tab);
-  }
-  section.append(periodTabs);
-  const pool = selected;
-  const label = periodLabel(pool.period);
-  if (!pool.points.length) {
-    section.append(el('p', pool.excluded ? `${pool.excluded} credentials have missing, stale, or incomplete quota observations.` : 'No upcoming reset is available in this cycle.', 'cycle-message'));
-    content.append(section);
-    return;
-  }
-  const start = pool.points[0].at; const end = pool.points.at(-1).at;
-  const x = at => 28 + (at - start) / (end - start || 1) * 284;
-  const y = value => 78 - Math.max(0, Math.min(100, value)) / 100 * 60;
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 320 96'); svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `${label} capacity-weighted remaining quota forecast`);
-  const title = document.createElementNS(svg.namespaceURI, 'title'); title.textContent = `${label} remaining quota`; svg.append(title);
-  for (const value of [0, 50, 100]) {
-    const grid = document.createElementNS(svg.namespaceURI, 'line'); grid.setAttribute('x1', '28'); grid.setAttribute('x2', '312'); grid.setAttribute('y1', String(y(value))); grid.setAttribute('y2', String(y(value))); grid.setAttribute('class', 'cycle-grid'); svg.append(grid);
-    const tick = document.createElementNS(svg.namespaceURI, 'text'); tick.setAttribute('x', '0'); tick.setAttribute('y', String(y(value) + 4)); tick.setAttribute('class', 'cycle-axis'); tick.textContent = `${value}%`; svg.append(tick);
-  }
-  let pathData = `M ${x(pool.points[0].at)} ${y(pool.points[0].value)}`;
-  for (const point of pool.points.slice(1)) pathData += ` H ${x(point.at)} V ${y(point.value)}`;
-  const path = document.createElementNS(svg.namespaceURI, 'path'); path.setAttribute('d', pathData); path.setAttribute('class', 'cycle-line'); svg.append(path);
-  const crosshair = document.createElementNS(svg.namespaceURI, 'line'); crosshair.setAttribute('y1', '10'); crosshair.setAttribute('y2', '80'); crosshair.setAttribute('class', 'cycle-crosshair'); crosshair.hidden = true; svg.append(crosshair);
-  const tooltip = el('p', `${Math.round(pool.points[0].value)}% remaining now`, 'cycle-tooltip'); tooltip.setAttribute('role', 'status'); tooltip.setAttribute('aria-live', 'polite');
-  const eventPoints = pool.events.map(event => ({ event, point: pool.points.find(item => item.at === event.at) })).filter(item => item.point);
-  const showPoint = point => {
-    const cx = x(point.at);
-    crosshair.hidden = false; crosshair.setAttribute('x1', String(cx)); crosshair.setAttribute('x2', String(cx));
-    tooltip.textContent = `${new Date(point.at).toLocaleString()} · ${Math.round(point.value)}% remaining`;
-  };
-  svg.addEventListener('pointermove', event => {
-    const bounds = svg.getBoundingClientRect();
-    const cursor = 28 + (event.clientX - bounds.left) / bounds.width * 284;
-    const nearest = pool.points.reduce((best, point) => Math.abs(x(point.at) - cursor) < Math.abs(x(best.at) - cursor) ? point : best, pool.points[0]);
-    showPoint(nearest);
-  });
-  svg.addEventListener('pointerleave', () => { crosshair.hidden = true; });
-  for (const { event, point } of eventPoints) {
-    const cx = x(event.at); const cy = y(point.value);
-    const mark = document.createElementNS(svg.namespaceURI, 'circle'); mark.setAttribute('cx', String(cx)); mark.setAttribute('cy', String(cy)); mark.setAttribute('r', '5'); mark.setAttribute('class', 'cycle-event'); mark.setAttribute('tabindex', '0');
-    const description = `${event.kind === 'reset' ? 'Quota reset' : 'Credential cooldown ends'} · ${event.plan} · ${event.account || 'account identity unavailable'} · ${event.change >= 0 ? '+' : ''}${event.change.toFixed(1)} percentage points`;
-    mark.setAttribute('aria-label', `${new Date(event.at).toLocaleString()}: ${description}`);
-    const markTitle = document.createElementNS(svg.namespaceURI, 'title'); markTitle.textContent = description; mark.append(markTitle);
-    const show = () => { crosshair.hidden = false; crosshair.setAttribute('x1', String(cx)); crosshair.setAttribute('x2', String(cx)); tooltip.textContent = `${new Date(event.at).toLocaleString()} · ${Math.round(point.value)}% remaining · ${description}`; };
-    mark.addEventListener('mouseenter', show); mark.addEventListener('focus', show); mark.addEventListener('mouseleave', () => { crosshair.hidden = true; }); mark.addEventListener('blur', () => { crosshair.hidden = true; });
-    svg.append(mark);
-  }
-  const labels = el('div', undefined, 'cycle-axis-labels'); labels.append(el('span', 'Now'), el('span', new Date(end).toLocaleString()));
-  section.append(svg, labels, tooltip, el('p', `${Math.round(pool.points[0].value)}% remaining · ${pool.totalWeight}x capacity`, 'cycle-summary'));
-  if (pool.excluded) section.append(el('p', `${pool.excluded} credentials omitted: quota observations are missing or out of date.`, 'cycle-note'));
-  const events = el('details', undefined, 'cycle-events');
-  const eventSummary = el('summary', `Show quota events (${pool.events.length})`); events.append(eventSummary);
-  const list = el('ul');
-  for (const event of pool.events) {
-    const item = el('li');
-    item.append(el('span', new Date(event.at).toLocaleString(), 'cycle-event-time'), el('span', `${event.kind === 'reset' ? 'Reset' : 'Cooldown ends'} · ${event.plan} · ${event.account || 'Account identity unavailable'}`), el('strong', `${event.change >= 0 ? '+' : ''}${event.change.toFixed(1)} pp`));
-    list.append(item);
-  }
-  events.append(list); section.append(events); content.append(section);
+function countdown(at, now = Date.now()) {
+  const milliseconds = Math.max(0, at - now);
+  const minutes = Math.ceil(milliseconds / 60000);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
+  const days = Math.floor(hours / 24);
+  return `${days}d${hours % 24 ? ` ${hours % 24}h` : ''}`;
 }
 
-function renderList() {
-  if (!view) { content.append(el('div', initialLoading ? 'Loading usage…' : 'Could not load usage.', 'empty')); return; }
-  if (!view.selectedHost) { content.append(el('div', 'Select a host to view usage.', 'empty')); return; }
-  const accounts = view.snapshot?.accounts ?? [];
+function renderProviderTabs(accounts) {
   const providers = [...new Set(['codex', 'claude', ...accounts.map(account => account.provider)])];
   if (accounts.length && !accounts.some(account => account.provider === selectedProvider)) selectedProvider = accounts[0].provider;
   const tabs = el('div', undefined, 'provider-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Credential provider');
@@ -390,11 +319,119 @@ function renderList() {
     tab.setAttribute('aria-selected', String(selectedProvider === provider)); tab.tabIndex = selectedProvider === provider ? 0 : -1;
     tabs.append(tab);
   }
-  content.append(tabs);
+  return tabs;
+}
+
+function areaPath(points, segmentIndex, x, y) {
+  const bounds = points.map(point => {
+    const lower = point.segments.slice(0, segmentIndex).reduce((sum, segment) => sum + segment.contribution, 0);
+    const upper = lower + point.segments[segmentIndex].contribution;
+    return { x: x(point.at), lower: y(lower), upper: y(upper) };
+  });
+  let path = `M ${bounds[0].x} ${bounds[0].upper}`;
+  for (const item of bounds.slice(1)) path += ` H ${item.x} V ${item.upper}`;
+  const last = bounds.at(-1);
+  path += ` L ${last.x} ${last.lower}`;
+  for (let index = bounds.length - 1; index > 0; index--) path += ` H ${bounds[index - 1].x} V ${bounds[index - 1].lower}`;
+  return `${path} Z`;
+}
+
+function renderQuotaForecast(accounts) {
+  const pools = cyclePools(accounts, selectedProvider);
+  const page = el('section', undefined, 'forecast-page');
+  const back = button('← Accounts', () => { pageMode = 'accounts'; focusAfterRender = 'forecast-open'; render(); }, { className: 'forecast-back', focus: 'forecast-back' });
+  page.append(back, el('h2', 'Quota forecast', 'forecast-title'));
+  page.append(renderProviderTabs(accounts));
+  const providerAccounts = accounts.filter(account => account.provider === selectedProvider);
+  if (!providerAccounts.length) { page.append(el('p', 'No credentials for this provider.', 'empty')); content.append(page); return; }
+  if (!pools.length) { page.append(el('p', 'No current quota windows are available for a forecast.', 'empty')); content.append(page); return; }
+
+  const periodTabs = el('div', undefined, 'cycle-period-tabs'); periodTabs.setAttribute('role', 'tablist'); periodTabs.setAttribute('aria-label', 'Quota period');
+  const selected = pools.find(pool => pool.period === selectedCyclePeriod) ?? pools[0];
+  selectedCyclePeriod = selected.period;
+  for (const pool of pools) {
+    const label = periodLabel(pool.period);
+    const tab = button(label, () => { selectedCyclePeriod = pool.period; render(); }, { className: 'cycle-period-tab', focus: `cycle-period:${pool.period}` });
+    tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(pool === selected)); tab.tabIndex = pool === selected ? 0 : -1;
+    periodTabs.append(tab);
+  }
+  page.append(periodTabs);
+  const pool = selected;
+  if (!pool.points.length) {
+    page.append(el('p', pool.excluded ? `${pool.excluded} credentials have missing, stale, or incomplete quota observations.` : 'No upcoming reset is available in this cycle.', 'forecast-empty'));
+    content.append(page);
+    return;
+  }
+
+  const latest = pool.points.at(-1).at;
+  const maxValue = Math.max(0, ...pool.points.map(point => point.value));
+  const magnitude = 10 ** Math.floor(Math.log10(maxValue || 1));
+  const leading = maxValue / magnitude;
+  const scaleMax = (leading <= 1 ? 1 : leading <= 2 ? 2 : leading <= 5 ? 5 : 10) * magnitude;
+  const x = at => 8 + (at - pool.points[0].at) / (latest - pool.points[0].at || 1) * 344;
+  const y = value => 140 - Math.max(0, Math.min(scaleMax, value)) / scaleMax * 112;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.classList.add('forecast-chart');
+  svg.setAttribute('viewBox', '0 0 360 174'); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `${periodLabel(pool.period)} total remaining capacity over time`);
+  const title = document.createElementNS(svg.namespaceURI, 'title'); title.textContent = `${periodLabel(pool.period)} remaining capacity`; svg.append(title);
+  for (const value of [scaleMax / 2, scaleMax]) {
+    const grid = document.createElementNS(svg.namespaceURI, 'line'); grid.setAttribute('x1', '8'); grid.setAttribute('x2', '352'); grid.setAttribute('y1', String(y(value))); grid.setAttribute('y2', String(y(value))); grid.setAttribute('class', 'forecast-grid'); svg.append(grid);
+  }
+  const baseline = document.createElementNS(svg.namespaceURI, 'line'); baseline.setAttribute('x1', '8'); baseline.setAttribute('x2', '352'); baseline.setAttribute('y1', String(y(0))); baseline.setAttribute('y2', String(y(0))); baseline.setAttribute('class', 'forecast-baseline'); svg.append(baseline);
+  const series = pool.points[0].segments;
+  for (const [index, segment] of series.entries()) {
+    const area = document.createElementNS(svg.namespaceURI, 'path'); area.setAttribute('d', areaPath(pool.points, index, x, y));
+    area.setAttribute('class', 'forecast-band'); area.dataset.active = String(segment.key === pool.recentKey); area.dataset.account = segment.key;
+    area.setAttribute('tabindex', '0'); area.setAttribute('aria-label', `${segment.plan} · ${segment.label} · ${Math.round(segment.remainingPercent)}% remaining`);
+    const areaTitle = document.createElementNS(svg.namespaceURI, 'title'); areaTitle.textContent = `${segment.plan} · ${segment.label} · ${Math.round(segment.remainingPercent)}% remaining`; area.append(areaTitle);
+    svg.append(area);
+  }
+  const nowValue = Math.round(pool.points[0].value);
+  const label = document.createElementNS(svg.namespaceURI, 'text'); label.setAttribute('x', '8'); label.setAttribute('y', String(Math.max(18, y(pool.points[0].value) - 8))); label.setAttribute('class', 'forecast-current-label'); label.textContent = `${nowValue}% now`; svg.append(label);
+  const axis = document.createElementNS(svg.namespaceURI, 'line'); axis.setAttribute('x1', '8'); axis.setAttribute('x2', '352'); axis.setAttribute('y1', '158'); axis.setAttribute('y2', '158'); axis.setAttribute('class', 'forecast-time-axis'); svg.append(axis);
+  const ticks = [0, .25, .5, .75, 1].map(fraction => ({ at: pool.points[0].at + (latest - pool.points[0].at) * fraction, fraction }));
+  for (const tick of ticks) {
+    const mark = document.createElementNS(svg.namespaceURI, 'line'); mark.setAttribute('x1', String(x(tick.at))); mark.setAttribute('x2', String(x(tick.at))); mark.setAttribute('y1', '155'); mark.setAttribute('y2', '162'); mark.setAttribute('class', 'forecast-time-tick'); svg.append(mark);
+    const text = document.createElementNS(svg.namespaceURI, 'text'); text.setAttribute('x', String(x(tick.at))); text.setAttribute('y', '173'); text.setAttribute('text-anchor', tick.fraction === 0 ? 'start' : tick.fraction === 1 ? 'end' : 'middle'); text.setAttribute('class', 'forecast-time-label'); text.textContent = tick.fraction === 0 ? 'Now' : countdown(tick.at); svg.append(text);
+  }
+  const legend = el('ul', undefined, 'forecast-credentials');
+  for (const segment of series) {
+    const recent = segment.key === pool.recentKey;
+    const item = el('li', undefined, recent ? 'forecast-credential is-recent' : 'forecast-credential');
+    const swatch = el('span', undefined, 'forecast-swatch'); swatch.setAttribute('aria-hidden', 'true');
+    const identity = el('span', undefined, 'forecast-identity-wrap');
+    identity.append(el('span', `${segment.plan} · ${segment.label}`, 'forecast-identity'));
+    if (recent) identity.append(el('span', 'Recent', 'forecast-recent-tag'));
+    const percent = el('strong', `${Math.round(segment.remainingPercent)}%`, 'forecast-percent');
+    item.append(swatch, identity, percent); legend.append(item);
+  }
+  page.append(svg);
+  page.append(legend);
+  const timeline = el('section', undefined, 'forecast-timeline'); timeline.append(el('h3', 'Upcoming events'));
+  if (!pool.events.length) timeline.append(el('p', 'No known resets or credential recoveries before the next cycle ends.', 'forecast-empty'));
+  else {
+    const list = el('ol');
+    for (const event of pool.events) {
+      const item = el('li', undefined, event.key === pool.recentKey ? 'is-recent' : '');
+      item.append(el('time', `in ${countdown(event.at)}`), el('span', `${event.kind === 'reset' ? 'Reset' : 'Cooldown ends'} · ${event.plan} · ${event.account}`), el('strong', `${event.change >= 0 ? '+' : ''}${event.change.toFixed(1)} pp`));
+      list.append(item);
+    }
+    timeline.append(list);
+  }
+  page.append(timeline);
+  if (pool.excluded) page.append(el('p', `${pool.excluded} credentials omitted: quota data is missing, stale, or capacity is unknown.`, 'forecast-empty'));
+  content.append(page);
+}
+
+function renderList() {
+  if (!view) { content.append(el('div', initialLoading ? 'Loading usage…' : 'Could not load usage.', 'empty')); return; }
+  if (!view.selectedHost) { content.append(el('div', 'Select a host to view usage.', 'empty')); return; }
+  const accounts = view.snapshot?.accounts ?? [];
+  content.append(renderProviderTabs(accounts));
   if (!accounts.length) { content.append(el('div', checkingAccounts() ? 'Checking accounts…' : view.snapshot?.rejected ? 'Connection paused.' : view.snapshot?.error ? 'Accounts could not be updated.' : fresh() ? 'No accounts on this host.' : 'No usage data. Refresh to try again.', 'empty')); return; }
   const entries = accounts.filter(account => account.provider === selectedProvider).sort((a, b) => subscriptionLabel(a).localeCompare(subscriptionLabel(b)) || a.email.localeCompare(b.email) || a.key.localeCompare(b.key));
   if (!entries.length) { content.append(el('div', `No ${selectedProvider === 'codex' ? 'Codex' : 'Claude Code'} credentials on this host.`, 'empty')); return; }
-  renderCycleCharts(entries, selectedProvider);
+  content.append(button('Quota forecast', () => { pageMode = 'forecast'; focusAfterRender = 'forecast-back'; render(); }, { className: 'forecast-open', focus: 'forecast-open' }));
   const groups = new Map();
   for (const account of entries) {
     const plan = subscriptionLabel(account);
@@ -531,12 +568,17 @@ function render() {
     const freshnessDeadline = fresh() ? view.snapshot.observedAt + 120001 - Date.now() : 30000;
     freshnessTimer = setTimeout(render, Math.max(1, Math.min(30000, freshnessDeadline)));
   }
-  const scroll = content.scrollTop;
-  const focus = document.activeElement?.dataset?.focus;
+  const pageChanged = renderedPageMode !== pageMode;
+  const scroll = pageChanged ? 0 : content.scrollTop;
+  const focus = focusAfterRender ?? document.activeElement?.dataset?.focus;
+  focusAfterRender = null;
   renderHeader(); renderNotice(); content.replaceChildren();
   if (showConnectionSettings) renderConnectionSettings();
   const account = detailKey && view?.snapshot?.accounts.find(a => a.key === detailKey);
-  if (account) renderDetail(account); else renderList();
+  if (account) renderDetail(account);
+  else if (pageMode === 'forecast') renderQuotaForecast(view?.snapshot?.accounts ?? []);
+  else renderList();
+  renderedPageMode = pageMode;
   content.scrollTop = scroll;
   if (focus) [...document.querySelectorAll('[data-focus]')].find(node => node.dataset.focus === focus)?.focus({ preventScroll: true });
 }
