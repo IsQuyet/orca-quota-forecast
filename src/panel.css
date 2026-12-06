@@ -699,6 +699,8 @@ dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; fo
 
 /* Forecast Page (Dedicated Page with Vertically Stacked Period Cards) */
 .forecast-page { display: grid; gap: 14px; }
+.forecast-group { display: grid; gap: 8px; }
+.forecast-group-head { padding: 0 4px; }
 .forecast-cards { display: grid; gap: 14px; }
 
 .forecast-card {
@@ -716,8 +718,13 @@ dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; fo
   gap: 10px;
 }
 
+.forecast-card-head-empty {
+  align-items: center;
+}
+
 .forecast-card-title { font-size: 14px; font-weight: 600; letter-spacing: -0.2px; }
 .forecast-card-sub { font-size: 11px; color: var(--usage-muted-foreground); margin-top: 2px; min-height: 15px; }
+.forecast-empty-status { font-size: 11.5px; color: var(--usage-muted-foreground); text-align: right; flex: none; }
 
 .forecast-readout { text-align: right; flex: none; }
 .forecast-hero-value { font-size: 22px; font-weight: 700; letter-spacing: -0.6px; font-variant-numeric: tabular-nums; line-height: 1.1; }

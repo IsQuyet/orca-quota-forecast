@@ -699,17 +699,19 @@ function areaPath(points, segmentIndex, x, y) {
   return `${path} Z`;
 }
 
-function renderForecastCard(pool) {
+function renderForecastCard(pool, grouped = false) {
   const card = el('section', undefined, 'forecast-card');
-  const title = pool.group ? `${pool.group} · ${periodLabel(pool.period)}` : periodLabel(pool.period);
+  const title = grouped || !pool.group ? periodLabel(pool.period) : `${pool.group} · ${periodLabel(pool.period)}`;
 
   if (!pool.points.length) {
-    const head = el('div', undefined, 'forecast-card-head');
-    const left = el('div');
-    left.append(el('div', title, 'forecast-card-title'));
-    head.append(left);
+    card.classList.add('forecast-card-empty');
+    const head = el('div', undefined, 'forecast-card-head forecast-card-head-empty');
+    head.append(el('div', title, 'forecast-card-title'));
+    const statusText = pool.excluded
+      ? `${pool.excluded} missing or stale quota`
+      : 'No upcoming reset in this cycle';
+    head.append(el('span', statusText, 'forecast-empty-status'));
     card.append(head);
-    card.append(el('p', pool.excluded ? `${pool.excluded} credentials missing or stale quota.` : 'No upcoming reset in this cycle.', 'quiet small'));
     return card;
   }
 
@@ -1032,9 +1034,26 @@ function renderForecastPage() {
     return;
   }
 
-  const stack = el('div', undefined, 'forecast-cards');
-  for (const pool of pools) stack.append(renderForecastCard(pool));
-  page.append(stack);
+  const groups = new Map();
+  for (const pool of pools) {
+    const key = pool.group ?? '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(pool);
+  }
+  for (const [groupName, members] of groups) {
+    const stack = el('div', undefined, 'forecast-cards');
+    const grouped = groupName !== '';
+    for (const pool of members) stack.append(renderForecastCard(pool, grouped));
+    if (!grouped) {
+      page.append(stack);
+      continue;
+    }
+    const section = el('section', undefined, 'forecast-group');
+    const head = el('div', undefined, 'forecast-group-head');
+    head.append(el('h3', groupName));
+    section.append(head, stack);
+    page.append(section);
+  }
   content.append(page);
 }
 

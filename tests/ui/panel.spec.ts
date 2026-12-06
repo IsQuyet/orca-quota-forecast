@@ -477,9 +477,24 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
   await expect(page.locator('.account')).toContainText('Claude & GPT · 5-hour');
 
   await page.getByRole('tab', { name: 'Forecast', exact: true }).click();
+  await expect(page.locator('.forecast-group-head h3')).toHaveText(['Gemini Models', 'Claude & GPT']);
   await expect(page.locator('.forecast-card-title')).toHaveCount(2);
-  await expect(page.locator('.forecast-card-title').nth(0)).toHaveText('Gemini Models · 5-hour');
-  await expect(page.locator('.forecast-card-title').nth(1)).toHaveText('Claude & GPT · 5-hour');
+  await expect(page.locator('.forecast-card-title').nth(0)).toHaveText('5-hour');
+  await expect(page.locator('.forecast-card-title').nth(1)).toHaveText('5-hour');
+
+  // Stale grouped pools place the missing/stale count cleanly on the right side of the card header without repeating group titles.
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state');
+    const staleAt = Date.now() - 600_000;
+    const agy = state.snapshot.accounts.find((a: any) => a.provider === 'antigravity');
+    if (agy) {
+      agy.windows = agy.windows.map((w: any) => ({ ...w, observedAt: staleAt }));
+    }
+    host.push({ ...state, targetProvider: 'antigravity' });
+  });
+  await expect(page.locator('.forecast-group-head h3')).toHaveText(['Gemini Models', 'Claude & GPT']);
+  await expect(page.locator('.forecast-card-head-empty .forecast-card-title').first()).toHaveText('5-hour');
+  await expect(page.locator('.forecast-card-head-empty .forecast-empty-status').first()).toHaveText('1 missing or stale quota');
 });
 
 test('plan pills scroll cleanly on single row via wheel and floating overlay scrollbar uses zero layout width', async ({ page }) => {
