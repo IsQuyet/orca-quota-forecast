@@ -29,18 +29,43 @@ function nextCredentialAvailability(account, now) {
   return deadlines.length ? Math.max(...deadlines) : null;
 }
 
+function exhaustedWeeklyResetAt(account, now) {
+  const weekly = selectWindows(account).find(window =>
+    window.model == null
+    && (window.minutes === 10080 || window.id === 'seven_day' || window.id === '7d')
+    && isObservationFresh(window, now)
+    && Number.isFinite(window.usedPercent)
+    && window.usedPercent >= 100
+    && Number.isFinite(window.resetAt)
+    && window.resetAt > now,
+  );
+  return weekly ? weekly.resetAt : null;
+}
+
 export function cyclePools(accounts, provider, now = Date.now()) {
   const grouped = new Map();
   for (const account of accounts) {
-    if (account.provider !== provider) continue;
+    if (account.provider !== provider || account.disabled === true) continue;
     const plan = account.rich?.plan ?? account.plan;
     const weight = subscriptionWeight(provider, plan);
     if (weight == null) continue;
-    for (const window of selectWindows(account)) {
-      if (!Number.isFinite(window.minutes) || window.minutes <= 0 || window.model != null) continue;
+    const weeklyBlockedUntil = exhaustedWeeklyResetAt(account, now);
+    for (const rawWindow of selectWindows(account)) {
+      if (!Number.isFinite(rawWindow.minutes) || rawWindow.minutes <= 0 || rawWindow.model != null) continue;
+      let window = rawWindow;
+      let blockedByWeekly = null;
+      if (rawWindow.minutes === 300 && weeklyBlockedUntil !== null && Number.isFinite(rawWindow.resetAt) && rawWindow.resetAt > now) {
+        if (rawWindow.resetAt <= weeklyBlockedUntil) {
+          window = { ...rawWindow, usedPercent: 100, resetAt: weeklyBlockedUntil };
+        } else if ((rawWindow.usedPercent ?? 0) >= 100) {
+          window = { ...rawWindow, usedPercent: 100 };
+        } else {
+          blockedByWeekly = weeklyBlockedUntil;
+        }
+      }
       const period = window.minutes;
       const pool = grouped.get(period) ?? { period, members: [] };
-      pool.members.push({ account, window, weight });
+      pool.members.push({ account, window, weight, blockedByWeekly });
       grouped.set(period, pool);
     }
   }
@@ -55,10 +80,13 @@ function projectPool(pool, now) {
 
   const ordered = [...valid].sort((a, b) => credentialLabel(a.account).localeCompare(credentialLabel(b.account)) || a.account.key.localeCompare(b.account.key));
   const state = new Map(ordered.map(member => {
-    const unavailableUntil = nextCredentialAvailability(member.account, now);
+    const cooldownUntil = nextCredentialAvailability(member.account, now);
+    const unavailableUntil = cooldownUntil !== null && member.blockedByWeekly !== null
+      ? Math.max(cooldownUntil, member.blockedByWeekly)
+      : cooldownUntil ?? member.blockedByWeekly;
     return [member, {
       remaining: 1 - member.window.usedPercent / 100,
-      active: member.account.available === true,
+      active: member.account.available === true && member.blockedByWeekly === null,
       unavailableUntil,
       resetAt: member.window.resetAt,
     }];

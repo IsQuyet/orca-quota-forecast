@@ -66,3 +66,43 @@ test('period labels describe only the quota window duration', () => {
   assert.equal(periodLabel(10080), 'Weekly');
   assert.equal(periodLabel(43200), 'Monthly');
 });
+
+test('disabled accounts are excluded from forecast pool aggregation', () => {
+  const now = Date.now();
+  const active = account('active', 'Pro', [window(300, 20, now + 60 * 60_000)]);
+  const off = account('off', 'Max 20x', [window(300, 100, now + 60 * 60_000)], { disabled: true, available: false });
+  const [pool] = cyclePools([active, off], 'claude', now);
+  assert.equal(pool!.totalWeight, 1);
+  assert.equal(Math.round(pool!.points[0]!.value), 80);
+});
+
+test('exhausted weekly quota locks 5-hour capacity to zero and defers recovery to weekly reset', () => {
+  const now = Date.now();
+  const weeklyReset = now + 4 * 86400_000;
+  const blocked = account('blocked', 'Max 5x', [
+    window(300, 30, now + 2 * 60 * 60_000),
+    window(10080, 100, weeklyReset),
+  ], { available: false, quotaBlocked: true });
+  const healthy = account('healthy', 'Max 5x', [
+    window(300, 20, now + 3 * 60 * 60_000),
+    window(10080, 50, now + 5 * 86400_000),
+  ]);
+  const [fiveHour] = cyclePools([blocked, healthy], 'claude', now);
+  assert.equal(fiveHour!.period, 300);
+  // Only healthy (80% left, half weight) is usable until 3h, then 50% until weeklyReset (4d) when blocked recovers to 100%.
+  assert.equal(Math.round(fiveHour!.points[0]!.value), 40);
+  assert.equal(fiveHour!.events[0]!.at, now + 3 * 60 * 60_000);
+  assert.equal(fiveHour!.events[1]!.at, weeklyReset);
+  assert.equal(Math.round(fiveHour!.points.at(-1)!.value), 100);
+});
+
+test('non-exhausted weekly quota keeps 5-hour window independent', () => {
+  const now = Date.now();
+  const lowWeekly = account('low', 'Pro', [
+    window(300, 40, now + 2 * 60 * 60_000),
+    window(10080, 95, now + 4 * 86400_000),
+  ]);
+  const [fiveHour] = cyclePools([lowWeekly], 'claude', now);
+  assert.equal(Math.round(fiveHour!.points[0]!.value), 60);
+  assert.equal(fiveHour!.events[0]!.at, now + 2 * 60 * 60_000);
+});
