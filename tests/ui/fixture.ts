@@ -15,7 +15,7 @@ export async function fixture(page: Page, theme = 'dark') {
     let view: any = {
       version: 1, profiles: [{ id: 'local', label: 'Local', revision: 'rev-local', transport: 'local' }, { id: 'remote', label: 'Remote CPA', revision: 'rev-remote', transport: 'direct', baseUrl: 'https://cpa.example.test' }],
       selectedHost: 'local', snapshot: { profileId: 'local', revision: 'rev-local', snapshotId: 'snapshot', accounts, observedAt: now, error: null as string | null, rejected: false, fresh: true, pending: 0 },
-      preferences: { mode: 'compact', selected: {} as Record<string, string> }, unresolved: [],
+      preferences: { mode: 'compact', includeLocal: false, selected: {} as Record<string, string> }, unresolved: [],
     };
     const listeners = new Map<string, ((payload: unknown) => void)[]>();
     const emit = (name: string, payload: unknown) => {
@@ -57,6 +57,7 @@ export async function fixture(page: Page, theme = 'dark') {
           if (view.selectedHost === input.id) view.selectedHost = view.profiles[0]?.id ?? null;
         }
         if (name === 'usage.mode') view.preferences.mode = input.mode;
+        if (name === 'usage.includeLocal') view.preferences.includeLocal = Boolean(input?.includeLocal);
         if (name === 'usage.selectHost') {
           if (host.rejectHost) throw new Error('Host selection failed');
           view.selectedHost = input.id;

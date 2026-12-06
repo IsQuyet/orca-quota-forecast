@@ -467,3 +467,53 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
   await expect(page.locator('.forecast-card-title').nth(0)).toHaveText('Claude & GPT · 5-hour');
   await expect(page.locator('.forecast-card-title').nth(1)).toHaveText('Gemini Models · 5-hour');
 });
+
+test('Connections opens clickable Local settings and toggles includeLocal cleanly', async ({ page }) => {
+  await fixture(page);
+  await page.getByRole('button', { name: 'Switch host', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Manage Connections…' }).click();
+
+  const localBtn = page.locator('.profile-item', { hasText: 'Local' });
+  await expect(localBtn).toBeVisible();
+  await localBtn.click();
+  await expect(page.locator('.connections-page')).toContainText('Local (Orca Accounts)');
+
+  const switchEl = page.locator('#include-local-switch');
+  await expect(switchEl).not.toBeChecked();
+  await switchEl.click();
+  await expect(switchEl).toBeChecked();
+  await expect.poll(() => page.evaluate(() => (window as any).requests.find((r: any) => r.name === 'usage.includeLocal')?.input?.includeLocal)).toBe(true);
+  await expect(localBtn).toContainText('Included');
+});
+
+test('Detail card balances healthy status pill on left and supports readOnly Local overlay', async ({ page }) => {
+  await page.setViewportSize({ width: 297, height: 700 });
+  await fixture(page);
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state');
+    state.selectedHost = 'remote';
+    state.preferences.includeLocal = true;
+    state.snapshot.profileId = 'remote';
+    state.snapshot.localWarning = 'Local unavailable: cli missing';
+    state.snapshot.accounts = [
+      { ...state.snapshot.accounts[0], email: 'healthy@example.test', available: true, status: 'active' },
+      { ...state.snapshot.accounts[1], key: 'local:entry-1', email: 'local-ro@example.test', readOnly: true, sourceLabel: 'Local', available: false, quotaBlocked: true, status: 'quota' },
+    ];
+    host.push(state);
+  });
+
+  await expect(page.locator('#notice')).toContainText('Local unavailable: cli missing');
+  await page.locator('[data-account="entry-0"]').click();
+  await expect(page.locator('.detail .account-meta-status .badge-ok')).toHaveText('Ready');
+  await expect(page.locator('.detail #enabled')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Refresh quota', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+  const roRow = page.locator('[data-account="local:entry-1"]');
+  await expect(roRow.locator('.source-pill')).toHaveText('Local');
+  await roRow.click();
+  await expect(page.locator('.detail .source-pill')).toHaveText('Local');
+  await expect(page.locator('.detail .account-meta')).toContainText('Managed by Orca');
+  await expect(page.locator('.detail #enabled')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Refresh quota', exact: true })).toHaveCount(0);
+});

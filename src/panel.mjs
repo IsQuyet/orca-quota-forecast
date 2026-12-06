@@ -29,6 +29,7 @@ let detailsLoading = false;
 let directNotice = null;
 let directDraft = null;
 let confirmDeleteId = null;
+let editingLocal = false;
 const localIntents = new Map();
 const localMutationErrors = new Map();
 const collapsedPlans = new Set();
@@ -327,6 +328,7 @@ function openConnections() {
   pageMode = 'connections';
   confirmDeleteId = null;
   directNotice = null;
+  editingLocal = view?.selectedHost === 'local';
   const directProfiles = (view?.profiles ?? []).filter(p => p.transport === 'direct');
   const selected = directProfiles.find(p => p.id === view?.selectedHost) ?? directProfiles[0];
   directDraft = selected
@@ -356,11 +358,13 @@ function renderHeader(activeAccount) {
     const center = el('div', 'Account', 'nav-center');
 
     const end = el('div', undefined, 'nav-end');
-    const refreshing = checkingUsage(activeAccount);
-    const reload = iconButton('Refresh quota', 'refresh', () => refreshQuota(activeAccount), { disabled: refreshing, focus: 'refresh-quota' });
-    if (refreshing) reload.classList.add('reading');
-    reload.setAttribute('aria-busy', String(refreshing));
-    end.append(reload);
+    if (!activeAccount.readOnly) {
+      const refreshing = checkingUsage(activeAccount);
+      const reload = iconButton('Refresh quota', 'refresh', () => refreshQuota(activeAccount), { disabled: refreshing, focus: 'refresh-quota' });
+      if (refreshing) reload.classList.add('reading');
+      reload.setAttribute('aria-busy', String(refreshing));
+      end.append(reload);
+    }
 
     header.append(start, center, end);
     return;
@@ -376,6 +380,7 @@ function renderHeader(activeAccount) {
 
     const end = el('div', undefined, 'nav-end');
     const addBtn = button('+ New', () => {
+      editingLocal = false;
       directDraft = { id: crypto.randomUUID(), label: '', baseUrl: '', apiKey: '' };
       directNotice = null;
       confirmDeleteId = null;
@@ -459,6 +464,7 @@ function renderNotice() {
   notice.replaceChildren();
   const actions = [];
   if (view?.configurationError) notice.append(el('p', view.configurationError, 'error small'));
+  if (view?.snapshot?.localWarning) notice.append(el('p', `Local Orca accounts: ${view.snapshot.localWarning}`, 'quiet small'));
   if (!view && !initialLoading) actions.push(button('Retry', () => request('usage.state')));
   if (view?.snapshot?.rejected) {
     notice.append(el('p', 'Authentication failed. Check your connection settings.', 'error small'));
@@ -627,6 +633,7 @@ function renderList() {
 
         const top = el('div', undefined, 'account-head');
         top.append(el('span', credentialLabel(account), 'email'));
+        if (account.sourceLabel) top.append(el('span', account.sourceLabel, 'source-pill'));
         const status = statusLabel(account);
         if (status) top.append(el('span', status, 'badge'));
         top.append(icon('chevronRight', 'chevron'));
@@ -1045,54 +1052,60 @@ function renderDetail(account) {
   } else {
     const status = statusLabel(account);
     if (status) statusWrap.append(el('span', status, 'badge'));
+    else statusWrap.append(el('span', 'Ready', 'badge badge-ok'));
+    if (account.sourceLabel) statusWrap.append(el('span', account.sourceLabel, 'source-pill'));
   }
   metadata.append(statusWrap);
 
-  const row = el('div', undefined, 'switch-row');
-  const label = el('label', 'Enabled');
-  label.htmlFor = 'enabled';
-  const toggle = el('input');
-  toggle.type = 'checkbox';
-  toggle.id = 'enabled';
-  toggle.dataset.focus = 'enabled';
-  toggle.setAttribute('role', 'switch');
-  toggle.checked = pending && typeof desired === 'boolean' ? !desired : account.disabled === false;
-  toggle.disabled = pending || account.disabled == null;
-  toggle.setAttribute('aria-describedby', 'enabled-progress');
+  if (account.readOnly) {
+    metadata.append(el('span', 'Managed by Orca', 'quiet small'));
+  } else {
+    const row = el('div', undefined, 'switch-row');
+    const label = el('label', 'Enabled');
+    label.htmlFor = 'enabled';
+    const toggle = el('input');
+    toggle.type = 'checkbox';
+    toggle.id = 'enabled';
+    toggle.dataset.focus = 'enabled';
+    toggle.setAttribute('role', 'switch');
+    toggle.checked = pending && typeof desired === 'boolean' ? !desired : account.disabled === false;
+    toggle.disabled = pending || account.disabled == null;
+    toggle.setAttribute('aria-describedby', 'enabled-progress');
 
-  toggle.addEventListener('change', async () => {
-    const generation = hostGeneration;
-    const action = { identity: { ...account.identity }, disabled: !toggle.checked, phase: 'saving' };
-    restoreToggleFocusKey = document.activeElement === toggle && toggle.matches(':focus-visible') ? account.key : null;
-    localIntents.set(account.key, action);
-    localMutationErrors.delete(account.key);
-    message = '';
-    focusAfterRender = 'enabled';
-    render();
-    const currentIdentity = () => view?.snapshot?.accounts.some(
-      value => value.key === account.key && value.identity?.name === action.identity.name && value.identity?.authIndex === action.identity.authIndex,
-    );
-    const ok = await request('usage.toggle', { ...target(account), disabled: action.disabled }, currentIdentity, error => {
-      localMutationErrors.set(account.key, { identity: action.identity, message: error });
-    });
-    if (generation !== hostGeneration) return;
-    if (ok) localMutationErrors.delete(account.key);
-    if (localIntents.get(account.key) === action) localIntents.delete(account.key);
-    if (restoreToggleFocusKey === account.key && pageMode === 'detail' && detailKey === account.key
-      && (document.activeElement === document.body || document.activeElement?.id === 'enabled')) {
+    toggle.addEventListener('change', async () => {
+      const generation = hostGeneration;
+      const action = { identity: { ...account.identity }, disabled: !toggle.checked, phase: 'saving' };
+      restoreToggleFocusKey = document.activeElement === toggle && toggle.matches(':focus-visible') ? account.key : null;
+      localIntents.set(account.key, action);
+      localMutationErrors.delete(account.key);
+      message = '';
       focusAfterRender = 'enabled';
-    }
-    restoreToggleFocusKey = null;
-    render();
-  });
+      render();
+      const currentIdentity = () => view?.snapshot?.accounts.some(
+        value => value.key === account.key && value.identity?.name === action.identity.name && value.identity?.authIndex === action.identity.authIndex,
+      );
+      const ok = await request('usage.toggle', { ...target(account), disabled: action.disabled }, currentIdentity, error => {
+        localMutationErrors.set(account.key, { identity: action.identity, message: error });
+      });
+      if (generation !== hostGeneration) return;
+      if (ok) localMutationErrors.delete(account.key);
+      if (localIntents.get(account.key) === action) localIntents.delete(account.key);
+      if (restoreToggleFocusKey === account.key && pageMode === 'detail' && detailKey === account.key
+        && (document.activeElement === document.body || document.activeElement?.id === 'enabled')) {
+        focusAfterRender = 'enabled';
+      }
+      restoreToggleFocusKey = null;
+      render();
+    });
 
-  const progress = el('span', undefined, 'mutation-progress');
-  progress.id = 'enabled-progress';
-  progress.setAttribute('role', 'status');
-  progress.dataset.phase = pending ? 'saving' : 'idle';
-  progress.append(el('span', pending ? 'Saving Enabled change…' : '', 'sr-only'));
-  row.append(label, toggle, progress);
-  metadata.append(row);
+    const progress = el('span', undefined, 'mutation-progress');
+    progress.id = 'enabled-progress';
+    progress.setAttribute('role', 'status');
+    progress.dataset.phase = pending ? 'saving' : 'idle';
+    progress.append(el('span', pending ? 'Saving Enabled change…' : '', 'sr-only'));
+    row.append(label, toggle, progress);
+    metadata.append(row);
+  }
   identityCard.append(metadata);
 
   const localErr = localMutationErrors.get(account.key);
@@ -1166,34 +1179,72 @@ function renderConnectionsPage() {
   const page = el('section', undefined, 'connections-page');
   const profiles = view?.profiles ?? [];
 
+  const includeLocal = view?.preferences?.includeLocal === true;
   if (profiles.length) {
     const list = el('div', undefined, 'ios-group');
     for (const profile of profiles) {
       const isDirect = profile.transport === 'direct';
-      const active = isDirect && directDraft?.id === profile.id;
-      const item = el(isDirect ? 'button' : 'div', undefined, 'profile-item');
-      if (isDirect) {
-        item.type = 'button';
-        item.setAttribute('aria-current', String(active));
-        item.addEventListener('click', () => {
+      const active = isDirect ? (!editingLocal && directDraft?.id === profile.id) : editingLocal;
+      const item = el('button', undefined, 'profile-item');
+      item.type = 'button';
+      item.setAttribute('aria-current', String(active));
+      item.addEventListener('click', () => {
+        if (isDirect) {
+          editingLocal = false;
           directDraft = { id: profile.id, label: profile.label, baseUrl: profile.baseUrl ?? '', apiKey: '' };
-          directNotice = null;
-          confirmDeleteId = null;
-          render();
-        });
-      }
+        } else {
+          editingLocal = true;
+        }
+        directNotice = null;
+        confirmDeleteId = null;
+        render();
+      });
       const info = el('div', undefined, 'profile-item-info');
       info.append(el('span', profile.label, 'profile-item-title'));
       info.append(el('span', isDirect ? profile.baseUrl : 'Orca managed accounts', 'profile-item-sub'));
       item.append(info);
-      if (isDirect) item.append(icon('chevronRight', 'chevron'));
-      else item.append(el('span', 'Local', 'profile-tag'));
+      const right = el('div', undefined, 'profile-item-right');
+      if (!isDirect) right.append(el('span', includeLocal ? 'Included' : 'Local', includeLocal ? 'profile-tag included' : 'profile-tag'));
+      right.append(icon('chevronRight', 'chevron'));
+      item.append(right);
       list.append(item);
     }
     page.append(list);
   }
 
   const card = el('div', undefined, 'connection-card');
+  if (editingLocal) {
+    card.append(el('h3', 'Local (Orca Accounts)'));
+    card.append(el('p', 'Reads Codex, Claude, and Antigravity accounts via Orca CLI. Enable below to always include them alongside your selected Direct CPA host.', 'local-settings-note'));
+    const toggleRow = el('div', undefined, 'local-toggle-row');
+    const toggleLabel = el('label', 'Include Local in CPA hosts');
+    toggleLabel.htmlFor = 'include-local-switch';
+    const switchWrap = el('div', undefined, 'switch-row');
+    const switchInput = el('input');
+    switchInput.type = 'checkbox';
+    switchInput.id = 'include-local-switch';
+    switchInput.setAttribute('role', 'switch');
+    switchInput.checked = includeLocal;
+    switchInput.disabled = busy;
+    switchInput.addEventListener('change', async () => {
+      busy = true;
+      render();
+      try {
+        await request('usage.includeLocal', { includeLocal: Boolean(switchInput.checked) });
+      } finally {
+        busy = false;
+        render();
+      }
+    });
+    switchWrap.append(toggleLabel, switchInput);
+    toggleRow.append(el('span', includeLocal ? 'Merged into CPA views' : 'Separate host only', 'quiet small'), switchWrap);
+    card.append(toggleRow);
+    if (view?.snapshot?.localWarning) card.append(el('p', view.snapshot.localWarning, 'error small'));
+    page.append(card);
+    content.append(page);
+    return;
+  }
+
   const directProfiles = profiles.filter(p => p.transport === 'direct');
   const editingExisting = directProfiles.some(p => p.id === directDraft?.id);
   card.append(el('h3', editingExisting ? 'Edit Direct CPA' : 'New Direct CPA'));

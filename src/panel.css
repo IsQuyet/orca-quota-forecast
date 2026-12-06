@@ -418,6 +418,25 @@ main {
   background: color-mix(in srgb, var(--ios-red) 14%, transparent);
 }
 
+.badge.badge-ok {
+  color: #1e8e3e;
+  background: color-mix(in srgb, #1e8e3e 14%, transparent);
+}
+:root.dark .badge.badge-ok {
+  color: #34c759;
+  background: color-mix(in srgb, #34c759 16%, transparent);
+}
+
+.source-pill {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--orca-primary, var(--ios-blue));
+  background: color-mix(in srgb, var(--orca-primary, var(--ios-blue)) 13%, transparent);
+}
+
 .account:not(:disabled):hover .badge {
   color: var(--usage-foreground);
   background: color-mix(in srgb, var(--usage-foreground) 15%, transparent);
@@ -749,6 +768,7 @@ dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; fo
 .profile-item-info { display: grid; gap: 2px; min-width: 0; }
 .profile-item-title { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-item-sub { font-size: 11px; color: var(--usage-muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-item-right { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .profile-tag {
   font-size: 10.5px;
   font-weight: 600;
@@ -756,6 +776,26 @@ dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; fo
   border-radius: 999px;
   background: var(--ios-surface-subtle);
   color: var(--usage-muted-foreground);
+}
+.profile-tag.included {
+  color: var(--orca-primary, var(--ios-blue));
+  background: color-mix(in srgb, var(--orca-primary, var(--ios-blue)) 14%, transparent);
+}
+
+.local-settings-note {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--usage-muted-foreground);
+  margin: 0;
+}
+
+.local-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ios-hairline);
 }
 
 .connection-form { display: grid; gap: 10px; }
