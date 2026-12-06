@@ -841,3 +841,32 @@ test('Direct credential refresh retrieves every quota once and reuses the rich c
     assert.equal(controller.view().snapshot!.accounts[0]!.rich!.windows[0]!.usedPercent, 27);
   } finally { controller.dispose(); }
 });
+
+test('manual ordered refresh bypasses 5-minute quota cache and batch skips disabled accounts', async () => {
+  const directProfiles = parseProfiles(JSON.stringify([{ id: 'remote', label: 'Remote', transport: 'direct', baseUrl: 'https://cpa.example.test' }]));
+  const disabledAccount: Account = { ...structuredClone(account), key: 'entry-off', identity: { name: 'off.json', authIndex: 'off' }, disabled: true, available: false };
+  const batchIdentities: string[][] = [];
+  let percent = 20;
+  const transport = async (request: CollectorRequest): Promise<CollectorResult> => {
+    if (request.operation === 'quota-batch') {
+      batchIdentities.push((request.identities ?? []).map(i => i.authIndex!));
+      return {
+        accounts: [structuredClone(account), structuredClone(disabledAccount)], observedAt: Date.now(),
+        quotaObservations: [{ identity: structuredClone(account.identity), rich: { windows: [{ id: 'weekly', label: 'Weekly', minutes: 10080, usedPercent: percent, resetAt: Date.now() + 86400000, observedAt: Date.now() }], observedAt: Date.now() } }],
+      };
+    }
+    return { accounts: [structuredClone(account), structuredClone(disabledAccount)], observedAt: Date.now() };
+  };
+  const controller = new Controller(directProfiles, memory(), transport);
+  await controller.initialize();
+  try {
+    await controller.select('remote');
+    assert.deepEqual(batchIdentities, [['a']]);
+    percent = 45;
+    await controller.refresh();
+    assert.equal(batchIdentities.length, 1);
+    await controller.refresh(true);
+    assert.deepEqual(batchIdentities, [['a'], ['a']]);
+    assert.equal(controller.view().snapshot!.accounts[0]!.rich!.windows[0]!.usedPercent, 45);
+  } finally { controller.dispose(); }
+});

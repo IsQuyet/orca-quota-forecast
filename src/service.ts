@@ -222,14 +222,14 @@ export class Controller {
     if (before !== connection.journal.pending.length) { await this.persist(); this.changed(); }
   }
 
-  private async refreshQuotas(connection: Connection) {
+  private async refreshQuotas(connection: Connection, force = false) {
     if (connection.journal.rejected) return;
     if (connection.quotaRead) { await connection.quotaRead; return; }
     const now = Date.now();
-    const accounts = connection.accounts.filter(account => account.provider === 'codex' || account.provider === 'claude');
+    const accounts = connection.accounts.filter(account => account.disabled !== true && (account.provider === 'codex' || account.provider === 'claude'));
     const pending = accounts.filter(account => {
       const cached = connection.rich.get(account.key);
-      return !cached || (now >= (cached.value.retryAt ?? 0) && now >= cached.fetchedAt + 300000);
+      return !cached || (now >= (cached.value.retryAt ?? 0) && (force || now >= cached.fetchedAt + 300000));
     });
     if (!pending.length) return;
     const epoch = connection.epoch;
@@ -305,12 +305,12 @@ export class Controller {
       if (!ordered) connection.read = read;
       this.changed();
       await read;
-      if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection);
+      if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection, ordered);
       return this.view();
     }
     const epoch = connection.epoch;
     await connection.read;
-    if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection);
+    if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection, ordered);
     return this.view();
   }
 
