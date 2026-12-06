@@ -114,6 +114,8 @@ test('status badges are unified and orthogonal to quota bar colors', async ({ pa
     view.snapshot.accounts[3].windows = [{ label: 'Weekly', minutes: 10080, usedPercent: 100, observedAt: now, resetAt: now + 86400000 }];
     // Sign-in required
     view.snapshot.accounts[4].available = false; view.snapshot.accounts[4].requiresSignIn = true;
+    // Unavailable (neither limited nor disabled)
+    view.snapshot.accounts[5].available = false; view.snapshot.accounts[5].unavailable = true;
     host.push(view);
   });
 
@@ -130,10 +132,14 @@ test('status badges are unified and orthogonal to quota bar colors', async ({ pa
   await expect(page.locator('[data-account="entry-3"]')).toContainText('0% left');
 
   await expect(page.locator('[data-account="entry-4"] .badge')).toHaveText('Sign-in required');
+  await expect(page.locator('[data-account="entry-5"] .badge')).toHaveText('Unavailable');
   await expect(page.locator('body')).not.toContainText(/Cooling down|Limit reached/);
 
   const keys = await page.locator('.account').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-account')));
-  expect(keys.indexOf('entry-1')).toBeGreaterThan(keys.indexOf('entry-4'));
+  // Available/limited accounts appear before unavailable/sign-in, which in turn appear before disabled accounts.
+  expect(keys.indexOf('entry-3')).toBeLessThan(keys.indexOf('entry-4'));
+  expect(keys.indexOf('entry-3')).toBeLessThan(keys.indexOf('entry-5'));
+  expect(keys.indexOf('entry-5')).toBeLessThan(keys.indexOf('entry-1'));
 });
 
 test('accounts display remaining percentages and multi-window bars without mode toggles', async ({ page }) => {

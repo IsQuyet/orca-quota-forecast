@@ -542,11 +542,20 @@ function renderWindowRow(window, detailed = false) {
   return row;
 }
 
+function accountSortRank(account) {
+  if (account.disabled === true) return 3;
+  if (account.disabled == null || account.requiresSignIn) return 2;
+  if (account.available) return 0;
+  const nonModelCooldowns = (account.cooldowns ?? []).filter(c => c.scope !== 'model');
+  if (account.quotaBlocked || nonModelCooldowns.length) return 1;
+  return 2;
+}
+
 function groupAccountsByPlan(accounts) {
   const entries = accounts
     .filter(account => account.provider === selectedProvider)
     .sort((a, b) => subscriptionLabel(a).localeCompare(subscriptionLabel(b))
-      || Number(a.disabled === true) - Number(b.disabled === true)
+      || accountSortRank(a) - accountSortRank(b)
       || a.email.localeCompare(b.email)
       || a.key.localeCompare(b.key));
   const groups = new Map();
