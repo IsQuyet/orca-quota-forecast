@@ -4,6 +4,7 @@ import { credentialLabel } from './presentation.mjs';
 const CAPACITY = {
   codex: new Map([['free', 1], ['go', 1], ['plus', 1], ['team', 1], ['edu', 1], ['enterprise', 1], ['pro 100', 5], ['pro 200', 20], ['pro 500', 50]]),
   claude: new Map([['free', 1], ['pro', 1], ['team', 1], ['enterprise', 1], ['max', 5], ['max 5x', 5], ['max 20x', 20]]),
+  antigravity: new Map([['free', 1], ['plus', 1], ['pro', 1], ['google ai pro', 5], ['google ai ultra', 20], ['ultra', 20]]),
 };
 
 const FORECAST_FRESH_MS = 240_000;
@@ -83,19 +84,23 @@ export function cyclePools(accounts, provider, now = Date.now()) {
           blockedByWeekly = weeklyBlockedUntil;
         }
       }
-      const pool = grouped.get(period) ?? { period, members: [] };
+      const group = typeof rawWindow.group === 'string' && rawWindow.group.trim() ? rawWindow.group.trim() : null;
+      const poolKey = `${group ?? ''}\0${period}`;
+      const pool = grouped.get(poolKey) ?? { group, period, members: [] };
       pool.members.push({ account, window, weight, blockedByWeekly });
-      grouped.set(period, pool);
+      grouped.set(poolKey, pool);
     }
   }
-  return [...grouped.values()].sort((a, b) => a.period - b.period).map(pool => projectPool(pool, now));
+  return [...grouped.values()]
+    .sort((a, b) => (a.group ?? '').localeCompare(b.group ?? '') || a.period - b.period)
+    .map(pool => projectPool(pool, now));
 }
 
 function projectPool(pool, now) {
   const valid = pool.members.filter(({ window }) => Number.isFinite(window.usedPercent) && window.usedPercent >= 0 && window.usedPercent <= 100 && isForecastFresh(window, now));
   const totalWeight = valid.reduce((sum, member) => sum + member.weight, 0);
   const horizon = now + pool.period * 60000;
-  if (!valid.length || totalWeight <= 0) return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points: [], events: [] };
+  if (!valid.length || totalWeight <= 0) return { group: pool.group ?? null, period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points: [], events: [] };
 
   const ordered = [...valid].sort((a, b) => credentialLabel(a.account).localeCompare(credentialLabel(b.account)) || a.account.key.localeCompare(b.account.key));
   const state = new Map(ordered.map(member => {
@@ -155,12 +160,12 @@ function projectPool(pool, now) {
       }
       const after = item.active ? item.remaining : 0;
       const change = (after - before) * event.member.weight / totalWeight * 100;
-      if (Math.abs(change) > 0.0001) events.push({ at, kind: event.kind, key: event.member.account.key, plan: subscriptionLabel(event.member.account), account: credentialLabel(event.member.account), weight: event.member.weight, change, period: pool.period });
+      if (Math.abs(change) > 0.0001) events.push({ at, kind: event.kind, key: event.member.account.key, plan: subscriptionLabel(event.member.account), account: credentialLabel(event.member.account), weight: event.member.weight, change, period: pool.period, group: pool.group ?? null });
     }
     points.push(point(at));
   }
   if (points.at(-1).at < horizon) points.push(point(horizon));
-  return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points, events };
+  return { group: pool.group ?? null, period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points, events };
 }
 
 function kahanSum(values) {

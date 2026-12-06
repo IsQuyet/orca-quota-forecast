@@ -5,6 +5,7 @@ export type Profile =
 export interface Identity { name: string | null; authIndex: string | null }
 export interface Window {
   id?: string;
+  group?: string | null;
   label: string; usedPercent: number | null; resetAt: number | null; observedAt: number | null;
   minutes?: number | null; model?: string | null;
 }

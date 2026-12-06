@@ -206,3 +206,30 @@ test('CPA unavailable routing flag does not block current unspent cycles or futu
   assert.equal(weekly.events.length, 2);
   assert.equal(Math.round(weekly.points.at(-1)!.value), 100);
 });
+
+test('Antigravity model groups produce independent cycle pools per (group, period)', () => {
+  const now = Date.now();
+  const agyAccount1 = account('agy-1', 'Pro', [
+    { id: 'gemini-300', group: 'Gemini Models', label: '5 hours', minutes: 300, usedPercent: 20, resetAt: now + 60 * 60_000, observedAt: now },
+    { id: 'gemini-10080', group: 'Gemini Models', label: 'Weekly', minutes: 10080, usedPercent: 10, resetAt: now + 2 * 86400_000, observedAt: now },
+    { id: 'claude-300', group: 'Claude & GPT', label: '5 hours', minutes: 300, usedPercent: 100, resetAt: now + 90 * 60_000, observedAt: now },
+    { id: 'claude-10080', group: 'Claude & GPT', label: 'Weekly', minutes: 10080, usedPercent: 50, resetAt: now + 3 * 86400_000, observedAt: now },
+  ], { provider: 'antigravity', available: false, quotaBlocked: true });
+  const agyAccount2 = account('agy-2', 'Google AI Ultra', [
+    { id: 'gemini-300', group: 'Gemini Models', label: '5 hours', minutes: 300, usedPercent: 0, resetAt: now + 60 * 60_000, observedAt: now },
+    { id: 'claude-300', group: 'Claude & GPT', label: '5 hours', minutes: 300, usedPercent: 50, resetAt: now + 90 * 60_000, observedAt: now },
+  ], { provider: 'antigravity', available: true });
+
+  const pools = cyclePools([agyAccount1, agyAccount2], 'antigravity', now);
+  assert.deepEqual(pools.map(p => `${p.group}:${p.period}`), [
+    'Claude & GPT:300',
+    'Claude & GPT:10080',
+    'Gemini Models:300',
+    'Gemini Models:10080',
+  ]);
+  const claude5h = pools[0]!;
+  const gemini5h = pools[2]!;
+  // Weight Pro=1, Google AI Ultra=20 -> Claude & GPT 5h = (0*1 + 50*20)/21 ≈ 48%, Gemini 5h = (80*1 + 100*20)/21 ≈ 99%
+  assert.equal(Math.round(claude5h.points[0]!.value), 48);
+  assert.equal(Math.round(gemini5h.points[0]!.value), 99);
+});

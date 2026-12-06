@@ -9,6 +9,7 @@ export interface CycleEvent {
   weight: number;
   change: number;
   period: number;
+  group: string | null;
 }
 export interface CycleSegment {
   key: string;
@@ -23,6 +24,7 @@ export interface CycleSegment {
 }
 export interface CyclePoint { at: number; value: number; segments: CycleSegment[] }
 export interface CyclePool {
+  group: string | null;
   period: number;
   totalWeight: number;
   excluded: number;

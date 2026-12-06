@@ -664,7 +664,7 @@ function areaPath(points, segmentIndex, x, y) {
 
 function renderForecastCard(pool) {
   const card = el('section', undefined, 'forecast-card');
-  const title = periodLabel(pool.period);
+  const title = pool.group ? `${pool.group} · ${periodLabel(pool.period)}` : periodLabel(pool.period);
 
   if (!pool.points.length) {
     const head = el('div', undefined, 'forecast-card-head');

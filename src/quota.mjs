@@ -1,6 +1,6 @@
 export function selectWindows(account) {
   const result = [...(account.rich?.windows ?? [])];
-  const key = window => window.id ?? window.label.toLowerCase();
+  const key = window => window.id ?? `${window.group ?? ''}:${window.label.toLowerCase()}`;
   for (const basic of account.windows) {
     const index = result.findIndex(rich => key(rich) === key(basic));
     if (index < 0) result.push(basic);

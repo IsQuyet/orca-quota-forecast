@@ -37,6 +37,8 @@ export function windowLabel(window) {
     period = minutes === 60 ? 'Hourly' : minutes === 300 ? '5-hour' : minutes === 10080 ? 'Weekly' : minutes === 43200 ? 'Monthly'
       : minutes % 1440 === 0 ? `${minutes / 1440}-day` : minutes % 60 === 0 ? `${minutes / 60}-hour` : `${minutes}-minute`;
   }
+  const group = window.group?.trim();
+  if (group) return period ? `${group} · ${period}` : label;
   const durationLabel = /^(?:hourly|weekly|monthly|\d+\s*(?:-|\s)\s*(?:minutes?|hours?|days?)(?: window)?)$/i.test(label);
   const scope = /^(?:primary|secondary)$/i.test(label) ? '' : label.replace(/(?:^|\s)(?:primary|secondary)[ _]+window$/i, '').trim();
   if (period) return scope && !durationLabel ? `${scope} · ${period}` : period;
