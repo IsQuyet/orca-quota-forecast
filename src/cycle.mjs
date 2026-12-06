@@ -102,11 +102,15 @@ export function cyclePools(accounts, provider, now = Date.now(), options = {}) {
 
 function projectPool(pool, now, strict = true) {
   const valid = pool.members.filter(({ window }) => Number.isFinite(window.usedPercent) && window.usedPercent >= 0 && window.usedPercent <= 100 && isForecastFresh(window, now, strict));
+  const validSet = new Set(valid);
+  const excludedMembers = pool.members.filter(member => !validSet.has(member));
   const staleMembers = valid.filter(({ window }) => now - window.observedAt > FORECAST_FRESH_MS);
+  const staleKeys = [...new Set([...excludedMembers, ...staleMembers].map(member => member.account.key))];
+  const memberKeys = [...new Set(pool.members.map(member => member.account.key))];
   const oldestObservedAt = staleMembers.length ? Math.min(...staleMembers.map(m => m.window.observedAt)) : null;
   const totalWeight = valid.reduce((sum, member) => sum + member.weight, 0);
   const horizon = now + pool.period * 60000;
-  if (!valid.length || totalWeight <= 0) return { group: pool.group ?? null, period: pool.period, totalWeight, excluded: pool.members.length - valid.length, staleIncluded: 0, oldestObservedAt: null, points: [], events: [] };
+  if (!valid.length || totalWeight <= 0) return { group: pool.group ?? null, period: pool.period, totalWeight, excluded: pool.members.length - valid.length, staleIncluded: 0, oldestObservedAt: null, staleKeys, memberKeys, points: [], events: [] };
 
   const ordered = [...valid].sort((a, b) => credentialLabel(a.account).localeCompare(credentialLabel(b.account)) || a.account.key.localeCompare(b.account.key));
   const state = new Map(ordered.map(member => {
@@ -171,7 +175,7 @@ function projectPool(pool, now, strict = true) {
     points.push(point(at));
   }
   if (points.at(-1).at < horizon) points.push(point(horizon));
-  return { group: pool.group ?? null, period: pool.period, totalWeight, excluded: pool.members.length - valid.length, staleIncluded: staleMembers.length, oldestObservedAt, points, events };
+  return { group: pool.group ?? null, period: pool.period, totalWeight, excluded: pool.members.length - valid.length, staleIncluded: staleMembers.length, oldestObservedAt, staleKeys, memberKeys, points, events };
 }
 
 function kahanSum(values) {

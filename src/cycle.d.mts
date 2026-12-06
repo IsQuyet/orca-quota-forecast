@@ -30,6 +30,8 @@ export interface CyclePool {
   excluded: number;
   staleIncluded: number;
   oldestObservedAt: number | null;
+  staleKeys: string[];
+  memberKeys: string[];
   points: CyclePoint[];
   events: CycleEvent[];
 }

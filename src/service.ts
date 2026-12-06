@@ -317,17 +317,8 @@ export class Controller {
     if (before !== connection.journal.pending.length) { await this.persist(); this.changed(); }
   }
 
-  private async refreshQuotas(connection: Connection, force = false, bypassCache = force) {
-    if (connection.journal.rejected) return;
-    if (connection.quotaRead) { await connection.quotaRead; return; }
-    const now = Date.now();
-    const accounts = connection.accounts.filter(account => account.disabled !== true && (account.provider === 'codex' || account.provider === 'claude' || account.provider === 'antigravity'));
-    const pending = accounts.filter(account => {
-      const cached = connection.rich.get(account.key);
-      if (!cached || force) return true;
-      if (now < (cached.value.retryAt ?? 0)) return false;
-      return bypassCache || now >= cached.fetchedAt + IDLE_QUOTA_CACHE_MS;
-    });
+  /** Execute a bounded quota-batch probe for the given accounts on a connection. */
+  private async runQuotaBatch(connection: Connection, pending: Account[], trackQuotaRead = false) {
     if (!pending.length) return;
     const epoch = connection.epoch;
     for (const account of pending) connection.loadingDetails.set(account.key, (connection.loadingDetails.get(account.key) ?? 0) + 1);
@@ -353,16 +344,30 @@ export class Controller {
         if (epoch === connection.epoch && !connection.journal.rejected) { connection.error = failureMessage(error) ?? 'Could not refresh account quotas.'; this.changed(); }
       }
     }).catch(error => { this.report('rich', 'queue', error, queuedAt); });
-    connection.quotaRead = request;
+    if (trackQuotaRead) connection.quotaRead = request;
     try { await request; }
     finally {
-      if (connection.quotaRead === request) connection.quotaRead = undefined;
+      if (trackQuotaRead && connection.quotaRead === request) connection.quotaRead = undefined;
       for (const account of pending) {
         const count = (connection.loadingDetails.get(account.key) ?? 1) - 1;
         if (count) connection.loadingDetails.set(account.key, count); else connection.loadingDetails.delete(account.key);
       }
       this.changed();
     }
+  }
+
+  private async refreshQuotas(connection: Connection, force = false, bypassCache = force) {
+    if (connection.journal.rejected) return;
+    if (connection.quotaRead) { await connection.quotaRead; return; }
+    const now = Date.now();
+    const accounts = connection.accounts.filter(account => account.disabled !== true && (account.provider === 'codex' || account.provider === 'claude' || account.provider === 'antigravity'));
+    const pending = accounts.filter(account => {
+      const cached = connection.rich.get(account.key);
+      if (!cached || force) return true;
+      if (now < (cached.value.retryAt ?? 0)) return false;
+      return bypassCache || now >= cached.fetchedAt + IDLE_QUOTA_CACHE_MS;
+    });
+    await this.runQuotaBatch(connection, pending, true);
   }
 
   async refresh(ordered = false, bypassCache = ordered) {
@@ -406,6 +411,33 @@ export class Controller {
     await connection.read;
     if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection, ordered, bypassCache);
     await localSync;
+    return this.view();
+  }
+
+  async refreshAccounts(input: { profileId?: unknown; revision?: unknown; keys?: unknown }) {
+    const connection = this.selected();
+    if (!connection || input?.profileId !== this.selectedId || input?.revision !== connection.journal.profile.revision) {
+      throw new Error('Selected host changed; refresh before acting');
+    }
+    if (connection.journal.rejected) throw new Error('Management authentication rejected; use Retry authentication once');
+    if (!Array.isArray(input?.keys)) throw new Error('Account keys are required');
+    const requested = [...new Set(input.keys.filter((k): k is string => typeof k === 'string' && k.length > 0))].slice(0, 200);
+    if (!requested.length) return this.view();
+
+    const isDirectHost = connection.journal.profile.transport === 'direct';
+    const wantsLocal = requested.some(key => key.startsWith('local:') || !isDirectHost);
+    const directKeys = isDirectHost ? new Set(requested.filter(key => !key.startsWith('local:'))) : new Set<string>();
+    const pending = connection.accounts.filter(account =>
+      directKeys.has(account.key) && account.disabled !== true
+      && (account.provider === 'codex' || account.provider === 'claude' || account.provider === 'antigravity'),
+    );
+
+    const localTask = wantsLocal
+      ? (isDirectHost ? this.readLocalConnection(true) : this.refresh(true))
+      : Promise.resolve();
+
+    await this.runQuotaBatch(connection, pending, false);
+    await localTask;
     return this.view();
   }
 

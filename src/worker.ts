@@ -131,6 +131,10 @@ export default async function activate(orca: OrcaWorkerApi) {
   });
   handle('usage.selectHost', input => controller.select(params(input).id));
   handle('usage.refresh', () => controller.refresh(true));
+  handle('usage.refreshPool', input => {
+    const value = params(input);
+    return controller.refreshAccounts({ profileId: value.profileId, revision: value.revision, keys: value.keys });
+  });
   handle('usage.foreground', () => {
     const view = controller.view();
     if (!view.selectedHost || view.snapshot?.rejected) return view;

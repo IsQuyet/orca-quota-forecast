@@ -250,7 +250,10 @@ test('non-strict forecast keeps in-cycle cached accounts while excluding expired
   const weekly = forecastPools.find(p => p.period === 10080)!;
   assert.equal(fiveHour.points.length, 0);
   assert.equal(fiveHour.excluded, 1);
+  assert.deepEqual(fiveHour.staleKeys, ['cached-in-cycle']);
+  assert.deepEqual(fiveHour.memberKeys, ['cached-in-cycle']);
   assert.equal(Math.round(weekly.points[0]!.value), 46);
   assert.equal(weekly.staleIncluded, 1);
+  assert.deepEqual(weekly.staleKeys, ['cached-in-cycle']);
   assert.equal(weekly.oldestObservedAt, now - 13 * 3600_000);
 });

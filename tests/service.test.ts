@@ -978,3 +978,45 @@ test('persists snapshots and rich quotas across restart while keeping 3-minute c
     assert.equal(batchCalls, 2);
   } finally { second.dispose(); }
 });
+
+test('refreshAccounts probes only targeted Direct credentials, handles local overlay, and rejects wrong host', async () => {
+  const mixedProfiles = parseProfiles(JSON.stringify([
+    { id: 'local', label: 'Local', transport: 'local' },
+    { id: 'remote', label: 'Remote CPA', transport: 'direct', baseUrl: 'https://cpa.example.test' },
+  ]));
+  const secondDirect: Account = { ...structuredClone(account), key: 'entry-b', identity: { name: 'b.json', authIndex: 'b' }, email: 'b@example.test' };
+  const batchCalls: string[][] = [];
+  let localReads = 0;
+  const controller = new Controller(mixedProfiles, memory(), async request => {
+    if (request.profile.transport === 'local') {
+      localReads++;
+      return { accounts: [{ ...structuredClone(account), key: 'local-1', email: 'local@example.test' }], observedAt: Date.now() };
+    }
+    if (request.operation === 'quota-batch') {
+      batchCalls.push((request.identities ?? []).map(i => i.authIndex!));
+      return {
+        accounts: [structuredClone(account), structuredClone(secondDirect)],
+        observedAt: Date.now(),
+        quotaObservations: (request.identities ?? []).map(identity => ({
+          identity,
+          rich: { windows: [{ id: 'five_hour', label: '5 hours', minutes: 300, usedPercent: 15, resetAt: Date.now() + 7200_000, observedAt: Date.now() }], observedAt: Date.now() },
+        })),
+      };
+    }
+    return { accounts: [structuredClone(account), structuredClone(secondDirect)], observedAt: Date.now() };
+  });
+  await controller.initialize();
+  try {
+    await controller.select('remote');
+    batchCalls.length = 0;
+    const snap = controller.view().snapshot!;
+    await controller.refreshAccounts({ profileId: snap.profileId, revision: snap.revision, keys: ['entry-b'] });
+    assert.deepEqual(batchCalls, [['b']]);
+
+    await controller.refreshAccounts({ profileId: snap.profileId, revision: snap.revision, keys: ['local:local-1'] });
+    assert.equal(batchCalls.length, 1);
+    assert.equal(localReads, 1);
+
+    await assert.rejects(controller.refreshAccounts({ profileId: 'local', revision: snap.revision, keys: ['entry-b'] }), /Selected host changed/);
+  } finally { controller.dispose(); }
+});
