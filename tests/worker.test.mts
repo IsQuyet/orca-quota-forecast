@@ -9,6 +9,8 @@ import { join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mountWorker, mockHost, type TestWorker } from 'orca/testing';
 import * as workerModule from '../src/worker.ts';
+import { parseProfiles } from '../src/profiles.ts';
+import { directSecretKey } from '../src/cpa/profile.ts';
 import type { View } from '../src/types.ts';
 import type { JsonValue } from 'orca/host';
 import { strictJson } from './strict-json.ts';
@@ -130,12 +132,9 @@ test('one failed provider status still publishes the other provider and panel st
   } finally { await worker.deactivate(); }
 });
 
-test('real Orca worker bridge collects and verifies Enabled through the host-local process', async t => {
-  if (process.platform === 'win32') { t.skip('Local collector integration requires POSIX host paths'); return; }
+test('Orca worker bridge collects and verifies Enabled through Direct CPA and Local accounts via Orca CLI', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'cliproxy-worker-'));
-  const configPath = join(temp, 'config.json');
   const statePath = join(temp, 'state.json');
-  await writeFile(configPath, JSON.stringify({ 'remote-management': { 'secret-key': 'test-secret' } }));
   await writeFile(statePath, JSON.stringify({ disabled: false }));
   let patchCount = 0;
   let rejectNextRead = false;
@@ -165,7 +164,14 @@ test('real Orca worker bridge collects and verifies Enabled through the host-loc
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as { port: number }).port;
-  const host = mockHost({ capabilities: ['storage:own', 'settings:own'], settings: { profiles: JSON.stringify([{ id: 'fixture', label: 'Fixture', transport: 'local', configPath, baseUrl: `http://127.0.0.1:${port}` }]) } });
+  const profilesJson = JSON.stringify([{ id: 'fixture', label: 'Fixture', transport: 'direct', baseUrl: `http://127.0.0.1:${port}` }]);
+  const parsed = parseProfiles(profilesJson)[0]!;
+  if (parsed.transport !== 'direct') throw new Error('expected direct');
+  const host = mockHost({
+    capabilities: ['storage:own', 'settings:own', 'secrets:own', 'notifications:show'],
+    settings: { profiles: profilesJson },
+    secrets: { [directSecretKey(parsed)]: 'test-secret' },
+  });
   const worker = await mountWorker(workerModule, { host });
   try {
     const initial = await worker.request('usage.state') as unknown as View;
@@ -217,7 +223,7 @@ test('real Orca worker bridge collects and verifies Enabled through the host-loc
     }
     assert.equal(patchCount, 2);
     assert.ok(!JSON.stringify(result).includes('DO_NOT_LEAK'));
-    assert.ok(!JSON.stringify(host.data()).includes('test-secret'));
+    assert.ok(!JSON.stringify({ storage: host.data().storage, settings: host.data().settings }).includes('test-secret'));
     assert.deepEqual(worker.refusals, []);
     assert.ok(host.callsOf('statusBar.update').length >= 2);
     for (const status of host.callsOf('statusBar.update') as { text: string; tooltip: string }[]) {
@@ -228,6 +234,48 @@ test('real Orca worker bridge collects and verifies Enabled through the host-loc
     await worker.deactivate();
     await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test('Local profile reads Codex and Claude accounts via Orca CLI without config or secret files', async t => {
+  const cliPath = fileURLToPath(import.meta.url);
+  const now = Date.now();
+  const payload = {
+    ok: true,
+    result: {
+      codex: { accounts: [{ id: 'acc-1', email: 'local@codex.test', displayName: 'Local Codex', workspaceLabel: 'Plus', updatedAt: now }], activeAccountId: 'acc-1' },
+      claude: { accounts: [{ id: 'acc-2', email: 'local@claude.test', displayName: 'Local Claude', workspaceLabel: 'Pro', updatedAt: now }], activeAccountId: 'acc-2' },
+      rateLimits: {
+        codex: { status: 'ok', updatedAt: now, session: { usedPercent: 25, windowMinutes: 300, resetsAt: now + 3600_000 } },
+        claude: { status: 'ok', updatedAt: now, weekly: { usedPercent: 40, windowMinutes: 10080, resetsAt: now + 86400_000 } },
+        inactiveCodexAccounts: [],
+        inactiveClaudeAccounts: [],
+      },
+    },
+  };
+  const run = t.mock.method(childProcess, 'execFile', ((program: string, args: string[], _opts: any, cb: Function) => {
+    assert.equal(program, cliPath);
+    assert.deepEqual(args, ['account', 'list', '--json']);
+    queueMicrotask(() => cb(null, JSON.stringify(payload), ''));
+    return {};
+  }) as typeof childProcess.execFile);
+  syncBuiltinESMExports();
+  const host = mockHost({
+    capabilities: ['storage:own', 'settings:own'],
+    settings: { profiles: JSON.stringify([{ id: 'local', label: 'Local', transport: 'local' }]), orcaPath: cliPath },
+  });
+  const worker = await mountWorker(workerModule, { host });
+  try {
+    const view = await worker.request('usage.selectHost', { id: 'local' }) as View;
+    strictJson(view);
+    assert.equal(view.selectedHost, 'local');
+    assert.equal(view.snapshot?.accounts.length, 2);
+    assert.equal(view.snapshot?.accounts[0]!.email, 'local@codex.test');
+    assert.equal(view.snapshot?.accounts[1]!.email, 'local@claude.test');
+  } finally {
+    await worker.deactivate();
+    run.mock.restore();
+    syncBuiltinESMExports();
   }
 });
 

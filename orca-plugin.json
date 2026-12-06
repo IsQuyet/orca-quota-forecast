@@ -67,8 +67,8 @@
         "title": "Connection profiles",
         "type": "string",
         "multiline": true,
-        "description": "JSON array of Direct HTTP/HTTPS and Local profiles. Direct profiles store only the service URL here; their management keys are stored in Orca secure secrets. Local profiles read configuration and optional secret files on this machine.",
-        "default": "[\n  {\n    \"id\": \"local\",\n    \"label\": \"Local\",\n    \"transport\": \"local\",\n    \"configPath\": \"~/.cli-proxy-api/config.yaml\",\n    \"baseUrl\": \"http://127.0.0.1:8318\"\n  }\n]"
+        "description": "JSON array of Direct HTTP/HTTPS and Local (Orca accounts) profiles. Direct profiles store only the service URL here; their management keys are stored in Orca secure secrets. Local profiles read your managed Codex and Claude accounts via Orca CLI.",
+        "default": "[\n  {\n    \"id\": \"local\",\n    \"label\": \"Local\",\n    \"transport\": \"local\"\n  }\n]"
       },
       {
         "key": "orcaPath",

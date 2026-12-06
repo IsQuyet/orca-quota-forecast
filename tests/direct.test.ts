@@ -4,9 +4,11 @@ import { runDirect, testDirectConnection } from '../src/cpa/index.ts';
 import { canonicalBaseUrl, directSecretKey } from '../src/cpa/profile.ts';
 import { parseProfiles } from '../src/profiles.ts';
 
-const directProfile = (baseUrl = 'https://cpa.example.test') => parseProfiles(JSON.stringify([
-  { id: 'cpa-main', label: 'CPA Main', transport: 'direct', baseUrl },
-]))[0]!;
+const directProfile = (baseUrl = 'https://cpa.example.test') => {
+  const parsed = parseProfiles(JSON.stringify([{ id: 'cpa-main', label: 'CPA Main', transport: 'direct', baseUrl }]))[0]!;
+  if (parsed.transport !== 'direct') throw new Error('Expected direct profile');
+  return parsed;
+};
 const credentials = [{ id: 'codex-account', auth_index: 'auth-1', name: 'codex.json', provider: 'codex', email: 'dev@example.test', status: 'ready', disabled: false,
   id_token: { chatgpt_account_id: 'org-1', plan_type: 'plus' } }];
 

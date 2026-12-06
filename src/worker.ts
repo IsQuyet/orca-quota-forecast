@@ -38,7 +38,7 @@ export default async function activate(orca: OrcaWorkerApi) {
   try { profiles = parseProfiles(await orca.settings.get('profiles')); }
   catch (caught) { error = caught instanceof Error ? caught.message : 'Invalid connection profiles'; }
   const transport = async (request: Parameters<typeof runCollector>[0], signal?: AbortSignal) => {
-    if (request.profile.transport !== 'direct') return runCollector(request, signal);
+    if (request.profile.transport !== 'direct') return runCollector(request, signal, cliPathOverride);
     try {
       const key = await orca.secrets.get(directSecretKey(request.profile));
       return await runDirect(request, key, signal);

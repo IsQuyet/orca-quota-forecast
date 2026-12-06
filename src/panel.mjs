@@ -1184,7 +1184,7 @@ function renderConnectionsPage() {
       }
       const info = el('div', undefined, 'profile-item-info');
       info.append(el('span', profile.label, 'profile-item-title'));
-      info.append(el('span', isDirect ? profile.baseUrl : 'Local CLIProxy', 'profile-item-sub'));
+      info.append(el('span', isDirect ? profile.baseUrl : 'Orca managed accounts', 'profile-item-sub'));
       item.append(info);
       if (isDirect) item.append(icon('chevronRight', 'chevron'));
       else item.append(el('span', 'Local', 'profile-tag'));

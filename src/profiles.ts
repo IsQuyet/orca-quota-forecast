@@ -23,19 +23,22 @@ export function parseProfiles(value: unknown): Profile[] {
     if (typeof x.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(x.id) || ids.has(x.id)) throw new Error('Profile ids must be unique lowercase names');
     ids.add(x.id);
     if (typeof x.label !== 'string' || x.label.length < 1 || x.label.length > 100 || /[\x00-\x1f\x7f]/.test(x.label)) throw new Error('Invalid profile label');
-    if (typeof x.baseUrl !== 'string') throw new Error('Management URL is required');
     if (x.transport === 'direct') {
+      if (typeof x.baseUrl !== 'string') throw new Error('Management URL is required');
       try { x.baseUrl = canonicalBaseUrl(x.baseUrl); } catch { throw new Error('Direct CPA requires HTTPS, or HTTP on a loopback address'); }
       if (x.configPath !== undefined || x.secretPath !== undefined) throw new Error('Direct profiles do not use local files');
     } else if (x.transport === 'local') {
-      for (const field of ['configPath', 'secretPath']) {
+      // Optional legacy local paths/URL are tolerated for seamless migration; collection uses Orca CLI.
+      for (const field of ['configPath', 'secretPath'] as const) {
         const path = x[field];
-        if (field === 'secretPath' && path === undefined) continue;
+        if (path === undefined) continue;
         if (typeof path !== 'string' || path.length > 4096 || !/^(\/|~\/|[A-Za-z]:[\\/]|\\\\)/.test(path) || /[\x00-\x1f\x7f]/.test(path)) throw new Error('Paths must be absolute or home-relative');
       }
-      if (!/^https?:\/\/(127(?:\.\d{1,3}){3}|\[::1\]):\d{1,5}\/?$/.test(x.baseUrl)) throw new Error('Management URL must be literal loopback with an explicit port');
-      const url = new URL(x.baseUrl);
-      if (!url.port || Number(url.port) < 1 || Number(url.port) > 65535) throw new Error('Invalid management port');
+      if (x.baseUrl !== undefined) {
+        if (typeof x.baseUrl !== 'string' || !/^https?:\/\/(127(?:\.\d{1,3}){3}|\[::1\]):\d{1,5}\/?$/.test(x.baseUrl)) throw new Error('Management URL must be literal loopback with an explicit port');
+        const url = new URL(x.baseUrl);
+        if (!url.port || Number(url.port) < 1 || Number(url.port) > 65535) throw new Error('Invalid management port');
+      }
     } else {
       throw new Error('Transport must be direct or local');
     }

@@ -1,7 +1,7 @@
 interface ProfileBase { id: string; label: string; baseUrl: string; revision: string }
 export type Profile =
   | (ProfileBase & { transport: 'direct' })
-  | (ProfileBase & { transport: 'local'; configPath: string; secretPath?: string });
+  | { id: string; label: string; transport: 'local'; revision: string; baseUrl?: string; configPath?: string; secretPath?: string };
 export interface Identity { name: string | null; authIndex: string | null }
 export interface Window {
   id?: string;

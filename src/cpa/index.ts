@@ -8,9 +8,10 @@ import type { CollectorRequest, CollectorResult } from '../types.ts';
 /** Direct CPA Management API transport. The key stays in the worker/Orca Secrets API. */
 export async function runDirect(request: CollectorRequest, key: string | null, signal?: AbortSignal, fetcher?: ApiFetch): Promise<CollectorResult> {
   if (request.profile.transport !== 'direct') throw new DirectFailure('profile');
+  const { baseUrl } = request.profile;
   if (!key) return { error: directErrorMessage(new DirectFailure('missing-key')), code: 'missing-key' };
   try {
-    const listed = parseCredentialList(await requestJson(request.profile.baseUrl, key, '/credentials', {}, signal, fetcher));
+    const listed = parseCredentialList(await requestJson(baseUrl, key, '/credentials', {}, signal, fetcher));
     const accounts = listed.files.flatMap(entry => {
       const normalized = normalizeAccount(entry, listed.observedAt);
       return normalized ? [normalized] : [];
@@ -32,7 +33,7 @@ export async function runDirect(request: CollectorRequest, key: string | null, s
           const index = next++;
           const target = targets[index]!;
           try {
-            observations[index] = { identity: target.account.identity, rich: await readQuota(request.profile.baseUrl, key, target.raw, target.account, signal, fetcher) };
+            observations[index] = { identity: target.account.identity, rich: await readQuota(baseUrl, key, target.raw, target.account, signal, fetcher) };
           } catch (error) {
             if (signal?.aborted) { fatalError = error; return; }
             if (error instanceof DirectFailure && (error.reason === 'auth' || error.reason === 'forbidden')) { fatalError = error; return; }
@@ -51,14 +52,14 @@ export async function runDirect(request: CollectorRequest, key: string | null, s
     const account = target && accounts.find(item => item.identity.name === target.identity.name && item.identity.authIndex === target.identity.authIndex);
     if (!account || !request.identity?.name || !request.identity.authIndex) return { error: 'Credential identity changed or is ambiguous; refresh the list.', code: 'stale' };
     const raw = findCredential(listed.files, account);
-    if (request.operation === 'rich') return { accounts, observedAt: listed.observedAt, rich: await readQuota(request.profile.baseUrl, key, raw, account, signal, fetcher) };
+    if (request.operation === 'rich') return { accounts, observedAt: listed.observedAt, rich: await readQuota(baseUrl, key, raw, account, signal, fetcher) };
     if (typeof request.disabled !== 'boolean') return { error: 'Enabled must be a boolean.', code: 'input' };
     if (account.disabled === request.disabled) return { accounts, observedAt: listed.observedAt, mutation: 'confirmed' };
     let writeFailed = false;
     try {
       const name = text(raw.id ?? raw.name);
       if (!name) throw new DirectFailure('schema');
-      await requestJson(request.profile.baseUrl, key, '/credentials/status', {
+      await requestJson(baseUrl, key, '/credentials/status', {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, disabled: request.disabled }),
       }, signal, fetcher);
@@ -66,7 +67,7 @@ export async function runDirect(request: CollectorRequest, key: string | null, s
       if (error instanceof DirectFailure && (error.reason === 'auth' || error.reason === 'forbidden')) throw error;
       writeFailed = true;
     }
-    const verify = parseCredentialList(await requestJson(request.profile.baseUrl, key, '/credentials', {}, signal, fetcher));
+    const verify = parseCredentialList(await requestJson(baseUrl, key, '/credentials', {}, signal, fetcher));
     const confirmedEntry = findCredential(verify.files, account);
     const confirmed = bool(confirmedEntry.disabled) === request.disabled;
     const verifiedAccounts = verify.files.flatMap(entry => {
