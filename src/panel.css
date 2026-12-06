@@ -649,10 +649,15 @@ dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; fo
 
 .forecast-inspector[hidden] { display: none; }
 .forecast-inspector {
-  margin-top: 8px;
-  padding: 8px 10px;
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  max-width: min(230px, calc(100% - 8px));
+  padding: 7px 9px;
   border-radius: 10px;
-  background: var(--ios-surface-subtle);
+  border: 1px solid var(--ios-hairline);
+  background: var(--orca-popover, var(--orca-card, Canvas));
+  box-shadow: var(--ios-popover-shadow);
   display: flex;
   align-items: center;
 }

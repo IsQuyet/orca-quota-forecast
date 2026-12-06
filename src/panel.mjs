@@ -756,13 +756,28 @@ function renderForecastCard(pool) {
   svg.append(guide);
 
   let pinnedAccountKey = '';
+  let lastClientX = 0;
+  let lastClientY = null;
 
   const setActiveBand = key => {
     svg.dataset.hasActive = key ? 'true' : 'false';
     for (const area of paths) area.dataset.active = String(area.dataset.account === key);
   };
 
-  const renderInspector = (segment, pointAt) => {
+  const positionInspector = (clientX, clientY) => {
+    const plotRect = plot.getBoundingClientRect();
+    const tipW = inspector.offsetWidth || 180;
+    const tipH = inspector.offsetHeight || 44;
+    const rx = clientX - plotRect.left;
+    const ry = (clientY ?? (plotRect.top + plotRect.height * 0.45)) - plotRect.top;
+    const left = Math.max(4, Math.min(Math.max(4, plotRect.width - tipW - 4), rx - tipW * 0.5));
+    const above = ry - tipH - 10;
+    const top = Math.max(4, Math.min(Math.max(4, plotRect.height - tipH - 4), above >= 4 ? above : ry + 12));
+    inspector.style.left = `${Math.round(left)}px`;
+    inspector.style.top = `${Math.round(top)}px`;
+  };
+
+  const renderInspector = (segment, pointAt, clientX = null, clientY = null) => {
     inspector.replaceChildren();
     if (!segment) {
       inspector.hidden = true;
@@ -780,9 +795,12 @@ function renderForecastCard(pool) {
     const metaRow = el('div', `${Math.round(segment.rawRemainingPercent ?? segment.remainingPercent)}% left · ${Math.round(segment.contribution)}% of pool · ${resetText}`, 'forecast-inspector-meta');
     titleWrap.append(nameRow, metaRow);
     inspector.append(titleWrap);
+    if (clientX !== null) positionInspector(clientX, clientY);
   };
 
-  const inspectAt = (accountKey, clientX) => {
+  const inspectAt = (accountKey, clientX, clientY = null) => {
+    lastClientX = clientX;
+    lastClientY = clientY;
     const bounds = svg.getBoundingClientRect();
     const plotPxLeft = bounds.left + (plotLeft / 360) * bounds.width;
     const plotPxWidth = ((plotRight - plotLeft) / 360) * bounds.width;
@@ -802,7 +820,7 @@ function renderForecastCard(pool) {
     valueNum.textContent = `${Math.round(point.value)}%`;
     valueUnit.textContent = isNow ? 'left now' : `left · ${formatClockAt(at, pool.points[0].at)}`;
     hoverLine.textContent = segment ? `${segment.plan} · ${Math.round(segment.contribution)}% of pool` : '';
-    renderInspector(segment, at);
+    renderInspector(segment, at, clientX, clientY);
   };
 
   const resetInspect = () => {
@@ -813,7 +831,7 @@ function renderForecastCard(pool) {
       valueNum.textContent = `${nowValue}%`;
       valueUnit.textContent = 'left now';
       hoverLine.textContent = segment ? `${segment.plan} · ${Math.round(segment.contribution)}% of pool` : '';
-      renderInspector(segment, pool.points[0].at);
+      renderInspector(segment, pool.points[0].at, lastClientX || null, lastClientY);
       return;
     }
     guide.setAttribute('visibility', 'hidden');
@@ -826,21 +844,21 @@ function renderForecastCard(pool) {
 
   svg.addEventListener('pointermove', event => {
     const targetBand = event.target instanceof Element ? event.target.closest('.forecast-band') : null;
-    inspectAt(targetBand?.dataset?.account ?? '', event.clientX);
+    inspectAt(targetBand?.dataset?.account ?? '', event.clientX, event.clientY);
   });
   svg.addEventListener('pointerleave', resetInspect);
   svg.addEventListener('click', event => {
     const targetBand = event.target instanceof Element ? event.target.closest('.forecast-band') : null;
     const clickedKey = targetBand?.dataset?.account ?? '';
     pinnedAccountKey = clickedKey && clickedKey !== pinnedAccountKey ? clickedKey : '';
-    if (pinnedAccountKey) inspectAt(pinnedAccountKey, event.clientX);
+    if (pinnedAccountKey) inspectAt(pinnedAccountKey, event.clientX, event.clientY);
     else resetInspect();
   });
 
   for (const area of paths) {
     area.addEventListener('focus', () => {
       const bounds = svg.getBoundingClientRect();
-      inspectAt(area.dataset.account, bounds.left + bounds.width * 0.5);
+      inspectAt(area.dataset.account, bounds.left + bounds.width * 0.5, bounds.top + bounds.height * 0.45);
     });
     area.addEventListener('blur', resetInspect);
   }
@@ -878,8 +896,8 @@ function renderForecastCard(pool) {
     svg.append(text);
   }
 
-  plot.append(svg);
-  card.append(plot, inspector);
+  plot.append(svg, inspector);
+  card.append(plot);
 
   if (pool.excluded) card.append(el('p', `${pool.excluded} omitted (missing or stale quota).`, 'quiet small'));
   return card;
