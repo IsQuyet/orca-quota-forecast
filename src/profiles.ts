@@ -31,9 +31,8 @@ export function parseProfiles(value: unknown): Profile[] {
       for (const field of ['configPath', 'secretPath']) {
         const path = x[field];
         if (field === 'secretPath' && path === undefined) continue;
-        if (typeof path !== 'string' || path.length > 4096 || !/^(\/|~\/)/.test(path) || /[\x00-\x1f\x7f]/.test(path)) throw new Error('Paths must be absolute or home-relative');
+        if (typeof path !== 'string' || path.length > 4096 || !/^(\/|~\/|[A-Za-z]:[\\/]|\\\\)/.test(path) || /[\x00-\x1f\x7f]/.test(path)) throw new Error('Paths must be absolute or home-relative');
       }
-      if (x.target !== undefined) throw new Error('Local profiles do not use remote targets');
       if (!/^https?:\/\/(127(?:\.\d{1,3}){3}|\[::1\]):\d{1,5}\/?$/.test(x.baseUrl)) throw new Error('Management URL must be literal loopback with an explicit port');
       const url = new URL(x.baseUrl);
       if (!url.port || Number(url.port) < 1 || Number(url.port) > 65535) throw new Error('Invalid management port');

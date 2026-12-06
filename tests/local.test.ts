@@ -47,11 +47,15 @@ test('collector failures expose bounded reasons without remote diagnostic text',
   }
 });
 
-test('Local collection uses the fixed host interpreter and passes its request over stdin', () => {
-  const command = commandFor(profile);
-  assert.equal(command.program, '/usr/bin/python3');
-  assert.deepEqual(command.args.slice(0, 2), ['-I', '-c']);
-  assert.ok(!command.args.join(' ').includes('fixture.json'));
+test('Local collection selects platform-appropriate interpreter and passes its request over stdin', () => {
+  const posix = commandFor(profile, 'linux');
+  assert.equal(posix.program, '/usr/bin/python3');
+  assert.deepEqual(posix.args.slice(0, 2), ['-I', '-c']);
+  assert.ok(!posix.args.join(' ').includes('fixture.json'));
+
+  const windows = commandFor(profile, 'win32');
+  assert.equal(windows.program, 'py');
+  assert.deepEqual(windows.args.slice(0, 3), ['-3', '-I', '-c']);
 });
 
 test('Direct profiles cannot execute through the local collector', async () => {

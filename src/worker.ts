@@ -10,14 +10,13 @@ import { directSecretKey, canonicalBaseUrl } from './cpa/profile.ts';
 import { runDirect, testDirectConnection } from './cpa/index.ts';
 import { summary } from './summary.ts';
 import type { Store } from './types.ts';
-import { assertJson, toJson } from './json.mjs';
+import { toJson } from './json.mjs';
 
 let cleanup: (() => void) | undefined;
 let cliPathOverride: string | undefined;
 function params(input: unknown): Record<string, JsonValue> {
-  assertJson(input);
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Request input must be an object');
-  return input;
+  return input as Record<string, JsonValue>;
 }
 function target(input: unknown): Target {
   const value = params(input);
@@ -59,9 +58,7 @@ export default async function activate(orca: OrcaWorkerApi) {
       for (const provider of ['codex', 'claude']) {
         try {
           const status = summary(provider, view.snapshot, view.preferences, host);
-          const item = { id: provider, ...status };
-          assertJson(item);
-          await orca.host.call('statusBar.update', item);
+          await orca.host.call('statusBar.update', { id: provider, ...status });
         } catch { orca.log(`Could not update CLIProxy Usage ${provider} status`); }
       }
       orca.panels.post('usage.changed', toJson({ version: view.version }));
@@ -69,10 +66,7 @@ export default async function activate(orca: OrcaWorkerApi) {
   };
   const unsubscribe = controller.onChange(update);
   const handle = (name: string, action: (input: JsonValue | undefined, context: PanelRequestContext) => unknown) => {
-    orca.panels.handle(name, async (input, context) => {
-      assertJson(input ?? null);
-      return toJson(await action(input, context));
-    });
+    orca.panels.handle(name, async (input, context) => toJson(await action(input, context)));
   };
   handle('usage.state', () => controller.view());
   handle('usage.selectHost', input => controller.select(params(input).id));
@@ -97,8 +91,8 @@ export default async function activate(orca: OrcaWorkerApi) {
     const rawProfiles = await orca.settings.get('profiles');
     if (typeof rawProfiles !== 'string') throw new Error('Connection profiles could not be loaded.');
     const current = parseProfiles(rawProfiles);
-    const inputProfile = { id, label, transport: 'direct', baseUrl };
-    const next = parseProfiles(JSON.stringify([...current.filter(profile => profile.id !== id).map(({ revision: _revision, ...profile }) => profile), inputProfile]));
+    const serialized = serializeProfiles([...current.filter(profile => profile.id !== id), { id, label, transport: 'direct', baseUrl, revision: '' }]);
+    const next = parseProfiles(serialized);
     const profile = next.find(entry => entry.id === id);
     if (!profile || profile.transport !== 'direct') throw new Error('Direct connection profile is invalid.');
     const protection = await orca.host.call('secrets.protection', {});
@@ -118,6 +112,20 @@ export default async function activate(orca: OrcaWorkerApi) {
       const message = caught instanceof DirectFailure ? directErrorMessage(caught) : 'CPA connection test failed.';
       return { saved: true, connected: false, id, label, message };
     }
+  });
+  handle('usage.deleteDirect', async input => {
+    const id = params(input).id;
+    if (typeof id !== 'string' || !id) throw new Error('Connection profile id is required.');
+    const rawProfiles = await orca.settings.get('profiles');
+    if (typeof rawProfiles !== 'string') throw new Error('Connection profiles could not be loaded.');
+    const current = parseProfiles(rawProfiles);
+    const removed = current.find(profile => profile.id === id);
+    if (!removed || removed.transport !== 'direct') throw new Error('Only Direct CPA profiles can be removed here.');
+    try { await orca.secrets.delete(directSecretKey(removed)); } catch { /* Best-effort secret cleanup. */ }
+    const next = current.filter(profile => profile.id !== id);
+    await orca.settings.set('profiles', serializeProfiles(next));
+    controller.replaceProfiles(next);
+    return controller.view();
   });
   orca.commands.register('usage.open', () => openUsagePanel(message => orca.log(message), cliPathOverride));
   const settingsUnsubscribe = orca.settings.onDidChange(async ({ key }) => {

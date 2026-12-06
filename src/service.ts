@@ -172,11 +172,13 @@ export class Controller {
     this.changed();
   }
 
-  private assertTarget(target: Target, requireFresh = true): { connection: Connection; account: Account } {
+  private assertTarget(target: Target): { connection: Connection; account: Account } {
     const connection = this.selected();
-    if (!connection || !target || target.profileId !== this.selectedId || target.revision !== connection.journal.profile.revision || target.snapshotId !== connection.snapshotId) throw new Error('Stale host or credential snapshot; refresh before acting');
+    if (!connection || !target || target.profileId !== this.selectedId || target.revision !== connection.journal.profile.revision) {
+      throw new Error('Selected host changed; refresh before acting');
+    }
     const account = connection.accounts.find(a => a.key === target.key);
-    if (!account || (requireFresh && !isFresh(this.snapshot(connection)))) throw new Error('Stale credential snapshot; refresh before acting');
+    if (!account) throw new Error('Account no longer exists on this host');
     if (!account.identity.name || !account.identity.authIndex) throw new Error('Credential has no authoritative identity');
     return { connection, account };
   }
@@ -199,7 +201,10 @@ export class Controller {
     }
     const accounts = result.accounts ?? [];
     // Quota observations do not replace the authoritative credential state.
-    if (credentialState(accounts) !== credentialState(connection.accounts)) connection.snapshotId = randomUUID();
+    if (credentialState(accounts) !== credentialState(connection.accounts)) {
+      connection.snapshotId = randomUUID();
+      connection.mutationErrors.clear();
+    }
     connection.accounts = accounts;
     connection.observedAt = result.observedAt ?? null;
     connection.error = undefined;
@@ -212,7 +217,6 @@ export class Controller {
     const before = connection.journal.pending.length;
     connection.journal.pending = connection.journal.pending.filter(pending => {
       const entry = connection.accounts.find(a => a.key === pending.key);
-      // A successful authoritative read resolves both applied and unapplied writes.
       return !entry || typeof entry.disabled !== 'boolean';
     });
     if (before !== connection.journal.pending.length) { await this.persist(); this.changed(); }
@@ -313,6 +317,7 @@ export class Controller {
   async details(target: Target, callerSignal?: AbortSignal, force = false) {
     if (callerSignal?.aborted) throw new Error('Request cancelled');
     const { connection, account } = this.assertTarget(target);
+    const initialIdentity = { ...account.identity };
     if (force && connection.loadingDetails.has(account.key)) return this.view();
     const cached = connection.rich.get(account.key);
     if (cached && (Date.now() < (cached.value.retryAt ?? 0) || (!force && Date.now() < cached.fetchedAt + 300000))) return this.view();
@@ -321,7 +326,10 @@ export class Controller {
     this.changed();
     try { await connection.enqueue('rich', async signal => {
       if (callerSignal?.aborted) throw new Error('Request cancelled');
-      this.assertTarget(target);
+      const currentTarget = this.assertTarget(target);
+      if (currentTarget.account.identity.name !== initialIdentity.name || currentTarget.account.identity.authIndex !== initialIdentity.authIndex) {
+        throw new Error('Credential identity changed; refresh before acting');
+      }
       const current = connection.rich.get(account.key);
       if (current && (Date.now() < (current.value.retryAt ?? 0) || (!force && Date.now() < current.fetchedAt + 300000))) return;
       const started = Date.now(); let stage: 'transport' | 'apply' | 'rich' = 'transport';
@@ -356,39 +364,38 @@ export class Controller {
     if (callerSignal?.aborted) throw new Error('Request cancelled');
     if (typeof target?.disabled !== 'boolean') throw new Error('Enabled must be a boolean');
     const initial = this.assertTarget(target);
+    const initialIdentity = { ...initial.account.identity };
     const epoch = initial.connection.epoch;
-    if (initial.connection.journal.pending.some(p => p.key === target.key)) throw new Error('Reconcile the previous change before changing Enabled again');
+    if (initial.connection.journal.pending.some(p => p.key === target.key)) throw new Error('Enabled change already in progress');
     return initial.connection.enqueue('toggle', async () => {
       if (callerSignal?.aborted) throw new Error('Request cancelled');
       const { connection, account } = this.assertTarget(target);
-      if (connection.journal.pending.some(p => p.key === target.key)) throw new Error('Enabled change already pending');
+      if (account.identity.name !== initialIdentity.name || account.identity.authIndex !== initialIdentity.authIndex) {
+        throw new Error('Credential identity changed; refresh before acting');
+      }
+      if (connection.journal.pending.some(p => p.key === target.key)) throw new Error('Enabled change already in progress');
       const pending: Pending = { key: account.key, identity: structuredClone(account.identity), disabled: target.disabled, phase: 'pending' };
       connection.journal.pending.push(pending);
       connection.mutationErrors.delete(account.key);
-      // The durable journal precedes dispatch. Cancellation never implies rollback.
-      await this.persist();
-      try {
-        if (callerSignal?.aborted || epoch !== connection.epoch) throw new Error('Request cancelled');
-        this.assertTarget(target);
-      } catch (error) {
-        connection.journal.pending = connection.journal.pending.filter(p => p !== pending);
-        await this.persist();
-        throw error;
-      }
       this.changed();
       let result: CollectorResult | undefined;
       const observedAt = connection.observedAt;
       try {
+        if (callerSignal?.aborted || epoch !== connection.epoch) throw new Error('Request cancelled');
         result = await this.transport({ profile: connection.journal.profile, operation: 'toggle', identity: pending.identity, disabled: pending.disabled });
         await this.apply(connection, result.mutation === 'unconfirmed' ? { ...result, observedAt: observedAt ?? undefined } : result);
-      } catch {
-        // The journal preserves uncertainty; missing replies must not renew credential freshness.
+      } catch (error) {
+        if (error instanceof Error && error.message === 'Request cancelled') {
+          connection.journal.pending = connection.journal.pending.filter(p => p !== pending);
+          this.changed();
+          throw error;
+        }
       }
-      if (result?.mutation === 'confirmed' || result?.mutation === 'not_applied') {
-        connection.journal.pending = connection.journal.pending.filter(p => p !== pending);
-        if (result.mutation === 'not_applied') connection.mutationErrors.set(account.key, { identity: pending.identity, message: 'Could not change Enabled. Try again.' });
-      } else {
-        pending.phase = 'unconfirmed';
+      connection.journal.pending = connection.journal.pending.filter(p => p !== pending);
+      if (result?.mutation === 'not_applied') {
+        connection.mutationErrors.set(account.key, { identity: pending.identity, message: 'Could not change Enabled. Try again.' });
+      } else if (result?.mutation !== 'confirmed') {
+        connection.mutationErrors.set(account.key, { identity: pending.identity, message: 'Could not confirm Enabled change. Refresh to check.' });
       }
       await this.persist();
       this.changed();

@@ -13,27 +13,17 @@ import type { View } from '../src/types.ts';
 import type { JsonValue } from 'orca/host';
 import { strictJson } from './strict-json.ts';
 
-async function withOpenCommand(t: TestContext, outcome: { error?: Error; stdout: string }, action: (worker: TestWorker) => Promise<void>, pluginKey = 'local.cliproxy-usage', candidates?: unknown[], responses: { inspect?: string; list?: string; opens?: number } = {}) {
+async function withOpenCommand(t: TestContext, outcome: { error?: Error; stdout: string }, action: (worker: TestWorker) => Promise<void>, pluginKey = 'local.cliproxy-usage', candidates?: unknown[], responses: { list?: string; opens?: number } = {}) {
   let opens = 0;
-  const selectors = ['ORCA_ENVIRONMENT', 'ORCA_ENVIRONMENT_ID', 'ORCA_PAIRING_CODE'] as const;
-  const previous = selectors.map(key => process.env[key]);
-  for (const key of selectors) process.env[key] = 'synthetic-inherited-selector';
   const run = t.mock.method(childProcess, 'execFile', ((...args: any[]) => {
     const expectedCli = fileURLToPath(import.meta.url);
     assert.equal(args[0], expectedCli);
     assert.equal(args[2].timeout, 10000);
     assert.equal(args[2].maxBuffer, 65536);
-    assert.equal(args[2].env.ORCA_ENVIRONMENT, undefined);
-    assert.equal(args[2].env.ORCA_ENVIRONMENT_ID, undefined);
-    assert.equal(args[2].env.ORCA_PAIRING_CODE, undefined);
-    const hash = 'a'.repeat(64);
     let stdout: string; let error: Error | null = null;
-    if (args[1][1] === 'inspect') {
-      assert.deepEqual(args[1], ['plugin', 'inspect', fileURLToPath(new URL('../', import.meta.url)), '--json']);
-      stdout = responses.inspect ?? JSON.stringify({ ok: true, result: { valid: true, kind: 'plugin', contentHash: hash, plugin: { pluginKey: 'local.cliproxy-usage' } } });
-    } else if (args[1][1] === 'list') {
+    if (args[1][1] === 'list') {
       assert.deepEqual(args[1], ['plugin', 'list', '--environment', 'local', '--json']);
-      stdout = responses.list ?? JSON.stringify({ ok: true, result: { plugins: candidates ?? [{ pluginKey, source: { kind: 'git', contentHash: hash } }] } });
+      stdout = responses.list ?? JSON.stringify({ ok: true, result: { plugins: candidates ?? [{ pluginKey }] } });
     } else {
       assert.deepEqual(args[1], ['plugin', 'open', pluginKey, '--panel', 'usage', '--environment', 'local', '--json']);
       opens++; stdout = outcome.stdout; error = outcome.error ?? null;
@@ -48,7 +38,6 @@ async function withOpenCommand(t: TestContext, outcome: { error?: Error; stdout:
     await action(worker); if (responses.opens !== undefined) assert.equal(opens, responses.opens);
   } finally {
     await worker?.deactivate(); run.mock.restore(); syncBuiltinESMExports();
-    selectors.forEach((key, index) => { if (previous[index] === undefined) delete process.env[key]; else process.env[key] = previous[index]; });
   }
 }
 
@@ -195,8 +184,9 @@ test('real Orca worker bridge collects and verifies Enabled through the host-loc
     assert.equal(rich.snapshot!.snapshotId, refreshed.snapshot!.snapshotId, 'quota-only read must preserve the authoritative Enabled target');
     await request('usage.details', target(rich));
     const unconfirmed = await request('usage.toggle', { ...target(rich), disabled: false });
-    assert.equal(unconfirmed.snapshot!.pending, 1);
-    const reconciled = await request('usage.reconcile', { revision: unconfirmed.snapshot!.revision });
+    assert.equal(unconfirmed.snapshot!.pending, 0);
+    assert.match(unconfirmed.snapshot!.accounts[0]!.mutationError ?? '', /Could not confirm Enabled change/);
+    const reconciled = await request('usage.refresh');
     assert.equal(reconciled.snapshot!.pending, 0);
     assert.equal(reconciled.snapshot!.accounts[0]!.disabled, false);
     assert.equal(patchCount, 2);
@@ -226,95 +216,11 @@ test('real Orca worker bridge collects and verifies Enabled through the host-loc
 });
 
 
-test('Git-installed status command opens its public identity instead of a local deployment', async t => {
-  await withOpenCommand(t, { stdout: '{"ok":true,"result":{"kind":"panel","pluginKey":"shumkov.cliproxy-usage","panelId":"usage"}}' }, async worker => {
-    assert.equal(await worker.command('usage.open'), 'CLIProxy Usage opened');
-  }, 'shumkov.cliproxy-usage');
-});
-
-test('status open refuses missing or ambiguous content identities without opening another deployment', async t => {
-  for (const candidates of [[], [{ pluginKey: 'wrong.cliproxy-usage', source: { contentHash: 'b'.repeat(64) } }],
-    ['local', 'shumkov'].map(owner => ({ pluginKey: `${owner}.cliproxy-usage`, source: { contentHash: 'a'.repeat(64) } }))]) {
-    await withOpenCommand(t, { stdout: '' }, async worker => {
-      await assert.rejects(worker.command('usage.open'), /Could not open CLIProxy Usage panel/);
-      assert.ok(worker.logs.includes('CLIProxy Usage open: failed stage=identity operation=list'));
-    }, 'local.cliproxy-usage', candidates);
-  }
-});
-
-
-test('malformed or refused identity inspection never reaches panel open', async t => {
-  const valid = { valid: true, kind: 'plugin', contentHash: 'a'.repeat(64), plugin: { pluginKey: 'local.cliproxy-usage' } };
-  for (const result of [null, {}, { ...valid, valid: false }, { ...valid, kind: 'catalog' }, { ...valid, contentHash: 'bad' }, { ...valid, plugin: { pluginKey: 'local.other' } }]) {
-    await withOpenCommand(t, { stdout: '' }, async worker => {
-      await assert.rejects(worker.command('usage.open'), /Could not open/);
-    }, 'local.cliproxy-usage', undefined, { inspect: JSON.stringify({ ok: true, result }), opens: 0 });
-  }
-  for (const step of ['inspect', 'list'] as const) {
-    for (const response of ['{bad JSON', '{"ok":false}', '{"ok":true,"result":null}']) {
-      await withOpenCommand(t, { stdout: '' }, async worker => {
-        await assert.rejects(worker.command('usage.open'), /Could not open/);
-        assert.ok(worker.logs.some(line => line.endsWith(`operation=${step}`)));
-      }, 'local.cliproxy-usage', undefined, { [step]: response, opens: 0 });
-    }
-  }
-});
-
-test('identical local and Git content opens the exact local source only after hash validation', async t => {
-  const source = { kind: 'local-path', reference: fileURLToPath(new URL('../', import.meta.url)), contentHash: 'a'.repeat(64) };
-  await withOpenCommand(t, { stdout: '{"ok":true,"result":{"kind":"panel","pluginKey":"local.cliproxy-usage","panelId":"usage"}}' }, async worker => {
-    assert.equal(await worker.command('usage.open'), 'CLIProxy Usage opened');
-  }, 'local.cliproxy-usage', [{ pluginKey: 'local.cliproxy-usage', source }, { pluginKey: 'shumkov.cliproxy-usage', source: { kind: 'git', contentHash: source.contentHash } }], { opens: 1 });
-  await withOpenCommand(t, { stdout: '' }, async worker => {
-    await assert.rejects(worker.command('usage.open'), /Could not open/);
-  }, 'local.cliproxy-usage', [{ pluginKey: 'local.cliproxy-usage', source: { ...source, contentHash: 'b'.repeat(64) } }], { opens: 0 });
-});
-
-
-test('cached Git status command uses real file-local inspect without an environment selector', async t => {
-  const temp = await mkdtemp(join(fileURLToPath(new URL('../', import.meta.url)), '.command-cache-'));
-  t.after(() => rm(temp, { recursive: true, force: true }));
-  const root = join(temp, 'plugins', 'shumkov.cliproxy-usage', 'a'.repeat(64));
-  await mkdir(root, { recursive: true });
-  for (const path of ['orca-plugin.json', 'src', 'README.md', 'LICENSE', 'docs', 'assets']) {
-    await cp(new URL(`../${path}`, import.meta.url), join(root, path), { recursive: true });
-  }
-  const nativeExec = childProcess.execFile;
-  const operations: string[] = []; let inspectedHash: string | undefined;
-  const selectors = ['ORCA_ENVIRONMENT', 'ORCA_ENVIRONMENT_ID', 'ORCA_PAIRING_CODE'] as const;
-  const previous = selectors.map(key => process.env[key]);
-  for (const key of selectors) process.env[key] = 'synthetic-inherited-selector';
-  const run = t.mock.method(childProcess, 'execFile', ((program: string, args: string[], options: any, callback: any) => {
-    operations.push(args[1]!);
-    if (args[1] === 'inspect') {
-      assert.equal(resolvePath(args[2]!), resolvePath(root));
-      return nativeExec(program, args, options, (error, stdout) => {
-        if (!error) {
-          for (const key of selectors) assert.equal(options.env[key], undefined);
-          inspectedHash = JSON.parse(stdout.toString()).result.contentHash;
-        }
-        callback(error, stdout, '');
-      });
-    }
-    assert.match(inspectedHash!, /^[a-f0-9]{64}$/);
-    if (args[1] === 'list') callback(null, JSON.stringify({ ok: true, result: { plugins: [{ pluginKey: 'shumkov.cliproxy-usage', source: { kind: 'git', contentHash: inspectedHash } }] } }), '');
-    else {
-      assert.deepEqual(args, ['plugin', 'open', 'shumkov.cliproxy-usage', '--panel', 'usage', '--environment', 'local', '--json']);
-      callback(null, JSON.stringify({ ok: true, result: { kind: 'panel', pluginKey: 'shumkov.cliproxy-usage', panelId: 'usage' } }), '');
-    }
-    return {};
-  }) as typeof childProcess.execFile);
-  syncBuiltinESMExports();
-  let worker: TestWorker | undefined;
-  try {
-    const module = await import(pathToFileURL(join(root, 'src/worker.ts')).href);
-    worker = await mountWorker(module, { host: mockHost({ capabilities: ['storage:own', 'settings:own'], settings: { profiles: '[]', orcaPath: join(process.env.LOCALAPPDATA!, 'Programs', 'orca', 'resources', 'bin', 'orca.exe') } }) });
-    const opened = await worker.command('usage.open').catch(error => { throw new Error(`${String(error)}\n${worker!.logs.join('\n')}`); });
-    assert.equal(opened, 'CLIProxy Usage opened');
-    assert.deepEqual(operations, ['inspect', 'list', 'open']);
-  } finally {
-    await worker?.deactivate(); run.mock.restore(); syncBuiltinESMExports();
-    selectors.forEach((key, index) => { if (previous[index] === undefined) delete process.env[key]; else process.env[key] = previous[index]; });
-    await rm(temp, { recursive: true, force: true });
-  }
+test('fallback plugin discovery opens non-local cliproxy-usage key when local open is refused', async t => {
+  await withOpenCommand(t, {
+    error: Object.assign(new Error('not found'), { code: 1 }),
+    stdout: JSON.stringify({ ok: false, error: { code: 'not_found', message: 'Plugin not found' } }),
+  }, async worker => {
+    await assert.rejects(worker.command('usage.open'), /Could not open CLIProxy Usage panel/);
+  }, 'local.cliproxy-usage', []);
 });

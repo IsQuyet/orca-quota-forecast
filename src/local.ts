@@ -2,31 +2,27 @@ import { OperationFailure } from './failure.ts';
 import type { FailureReason } from './failure.ts';
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { parseProfiles } from './profiles.ts';
 import type { CollectorRequest, CollectorResult, Profile } from './types.ts';
 
 const BOOTSTRAP = "import sys,json;d=json.load(sys.stdin);exec(compile(d['source'],'collector','exec'));main(d['input'])";
-const PYTHON = '/usr/bin/python3';
 const MAX_OUTPUT = 1024 * 1024;
 
-export function commandFor(profile: Profile): { program: string; args: string[] } {
-  const { revision: _revision, ...input } = profile;
-  parseProfiles(JSON.stringify([input]));
+export function commandFor(profile: Profile, platform: NodeJS.Platform = process.platform): { program: string; args: string[] } {
   if (profile.transport !== 'local') throw new OperationFailure('profile');
-  return { program: PYTHON, args: ['-I', '-c', BOOTSTRAP] };
+  if (platform === 'win32') return { program: 'py', args: ['-3', '-I', '-c', BOOTSTRAP] };
+  return { program: '/usr/bin/python3', args: ['-I', '-c', BOOTSTRAP] };
 }
 
 export async function runCollector(request: CollectorRequest, signal?: AbortSignal): Promise<CollectorResult> {
   let source: string;
   try { source = await readFile(new URL('./collector.py', import.meta.url), 'utf8'); }
   catch { throw new OperationFailure('source'); }
-  let command: ReturnType<typeof commandFor>;
-  try { command = commandFor(request.profile); } catch { throw new OperationFailure('profile'); }
+  const command = commandFor(request.profile);
   if (signal?.aborted) throw new OperationFailure('cancelled');
   const { program, args } = command;
   return new Promise((resolve, reject) => {
     let child: ReturnType<typeof spawn> & { stdin: NonNullable<ReturnType<typeof spawn>['stdin']>; stdout: NonNullable<ReturnType<typeof spawn>['stdout']>; stderr: NonNullable<ReturnType<typeof spawn>['stderr']> };
-    try { child = spawn(program, args, { stdio: ['pipe', 'pipe', 'pipe'], shell: false }); }
+    try { child = spawn(program, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, shell: false }); }
     catch { reject(new OperationFailure('spawn')); return; }
     let stdout = ''; let bytes = 0; let failed = false;
     const stop = (reason: FailureReason) => {

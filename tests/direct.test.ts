@@ -69,7 +69,7 @@ test('Codex quota refresh uses only the selected credential through the document
     calls.push({ path: url.pathname, authorization, body });
     const providerBody = body.url === 'https://chatgpt.com/backend-api/wham/usage'
       ? { plan_type: 'plus', rate_limit: { primary_window: { used_percent: 24, reset_at: 1796500000, limit_window_seconds: 18000 }, secondary_window: { used_percent: 51, reset_at: 1797000000, limit_window_seconds: 604800 } } }
-      : { credits: [{ id: 'reset-1', status: 'available', reset_type: 'codex_rate_limits', expires_at: '2026-12-06T00:00:00Z' }] };
+      : { credits: [{ id: 'reset-1', status: 'available', reset_type: 'codex_rate_limits', expires_at: new Date(Date.now() + 86_400_000).toISOString() }] };
     return jsonResponse({ status_code: 200, body: JSON.stringify(providerBody) });
   };
   const profile = directProfile();

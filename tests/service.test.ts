@@ -50,15 +50,15 @@ test('partial rich responses do not introduce undefined metadata into panel snap
   } finally { controller.dispose(); }
 });
 
-test('rejects wrong host and stale snapshot before dispatching a mutation', async () => {
+test('rejects wrong host or revision before dispatching a mutation while allowing refreshed snapshots', async () => {
   const calls: CollectorRequest[] = []; let changed = false;
   const { controller, snapshot } = await setup(async request => { calls.push(request); const result = good(); if (changed) result.accounts![0]!.status = 'changed'; return result; });
-  await assert.rejects(controller.toggle({ ...target(snapshot), revision: 'old', disabled: true }), /Stale/);
+  await assert.rejects(controller.toggle({ ...target(snapshot), revision: 'old', disabled: true }), /Selected host changed/);
   changed = true; await controller.refresh();
-  await assert.rejects(controller.toggle({ ...target(snapshot), disabled: true }), /Stale/);
+  await controller.toggle({ ...target(snapshot), disabled: true });
   await controller.select('remote');
-  await assert.rejects(controller.toggle({ ...target(controller.view().snapshot!), profileId: 'local', disabled: true }), /Stale/);
-  assert.equal(calls.filter(x => x.operation === 'toggle').length, 0);
+  await assert.rejects(controller.toggle({ ...target(controller.view().snapshot!), profileId: 'local', disabled: true }), /Selected host changed/);
+  assert.equal(calls.filter(x => x.operation === 'toggle').length, 1);
   controller.dispose();
 });
 
@@ -81,7 +81,7 @@ test('outer rejection persists across restart and only explicit retry makes one 
   second.dispose();
 });
 
-test('ambiguous write stays durable and reconciliation reads without repeating PATCH', async () => {
+test('ambiguous write surfaces mutationError without locking switch and subsequent refresh reconciles', async () => {
   let applied = false; let patches = 0;
   const store = memory();
   const transport = async (request: CollectorRequest): Promise<CollectorResult> => {
@@ -90,15 +90,12 @@ test('ambiguous write stays durable and reconciliation reads without repeating P
   };
   const { controller, snapshot } = await setup(transport, store);
   await controller.toggle({ ...target(snapshot), disabled: true });
-  assert.equal(controller.view().snapshot!.accounts[0]!.mutation, 'unconfirmed');
-  controller.dispose();
-  const restarted = new Controller(profiles, store, transport);
-  await restarted.initialize();
-  await restarted.refresh();
-  assert.equal(restarted.view().snapshot!.pending, 0);
-  assert.equal(restarted.view().snapshot!.accounts[0]!.disabled, true);
+  assert.match(controller.view().snapshot!.accounts[0]!.mutationError ?? '', /Could not confirm Enabled change/);
+  assert.equal(controller.view().snapshot!.pending, 0);
+  await controller.refresh();
+  assert.equal(controller.view().snapshot!.accounts[0]!.disabled, true);
   assert.equal(patches, 1);
-  restarted.dispose();
+  controller.dispose();
 });
 
 test('single flight and bounded queue serialize polling, rich reads, and writes', async () => {
@@ -627,24 +624,19 @@ test('initial and rich loading are published before completion while previous ac
   } finally { controller.dispose(); }
 });
 
-test('credential changes invalidate old targets, including changes back and submitting after host return', async () => {
+test('host switch or identity replacement invalidates queued targets while quota refreshes stay actionable', async () => {
   let writes = 0; let current = structuredClone(account) as Account;
   const { controller, snapshot } = await setup(async request => { if (request.operation === 'toggle') writes++; return { accounts: [structuredClone(current)], observedAt: Date.now() }; });
   try {
     const original = target(snapshot);
-    const stable = controller.view().snapshot!.snapshotId;
     current.windows = [{ label: 'Weekly', usedPercent: 31, observedAt: Date.now(), resetAt: null }]; current.plan = 'Max 20x';
-    await controller.refresh(); assert.equal(controller.view().snapshot!.snapshotId, stable);
-    for (const patch of [{ disabled: true }, { identity: { name: 'b.json', authIndex: 'b' } }, { quotaBlocked: true }, { provider: 'claude' }, { available: false }]) {
-      current = { ...structuredClone(account), ...patch }; await controller.refresh();
-      await assert.rejects(controller.toggle({ ...original, disabled: true }), /Stale/);
-      current = structuredClone(account); await controller.refresh();
-      await assert.rejects(controller.toggle({ ...original, disabled: true }), /Stale/);
-    }
+    await controller.refresh();
+    await controller.toggle({ ...original, disabled: true });
+    assert.equal(writes, 1);
     const beforeSwitch = target(controller.view().snapshot!);
-    await controller.select('remote'); await controller.select('local');
-    await assert.rejects(controller.toggle({ ...beforeSwitch, disabled: true }), /Stale/);
-    assert.equal(writes, 0);
+    await controller.select('remote');
+    await assert.rejects(controller.toggle({ ...beforeSwitch, disabled: true }), /Selected host changed/);
+    assert.equal(writes, 1);
   } finally { controller.dispose(); }
 });
 
@@ -722,7 +714,7 @@ test('three-minute quota age is neutral while unknown times and failed updates r
   } finally { controller.dispose(); }
 });
 
-test('queued Enabled still rejects an expired or changed authoritative state before dispatch', async t => {
+test('queued Enabled rejects replaced credential identity before dispatch while allowing aged snapshots', async t => {
   const realNow = Date.now(); let now = realNow; const clock = t.mock.method(Date, 'now', () => now);
   try {
     for (const changed of [false, true]) {
@@ -738,15 +730,20 @@ test('queued Enabled still rejects an expired or changed authoritative state bef
       try {
         now = realNow; block = true; const read = controller.refresh(); await ready;
         const write = controller.toggle({ ...target(snapshot), disabled: true });
-        const refused = assert.rejects(write, /Stale/);
-        if (!changed) now += 120001; release(); await read; await refused;
-        assert.equal(writes, 0);
+        if (changed) {
+          const refused = assert.rejects(write, /Credential identity changed/);
+          release(); await read; await refused;
+          assert.equal(writes, 0);
+        } else {
+          now += 120001; release(); await read; await write;
+          assert.equal(writes, 1);
+        }
       } finally { controller.dispose(); now = realNow; }
     }
   } finally { clock.mock.restore(); }
 });
 
-test('journal intent stays separate from authoritative Enabled and cannot decorate a replaced identity', async () => {
+test('in-flight toggle intent stays separate from authoritative Enabled and clears after completion', async () => {
   let release!: () => void; let started!: () => void;
   const ready = new Promise<void>(resolve => { started = resolve; });
   const { controller, snapshot } = await setup(async request => {
@@ -760,7 +757,7 @@ test('journal intent stays separate from authoritative Enabled and cannot decora
     assert.equal(entry.disabled, false); assert.equal(entry.mutationDisabled, true);
     release(); await saving; entry = controller.view().snapshot!.accounts[0]!;
     assert.equal(entry.mutation, undefined); assert.equal(entry.mutationDisabled, undefined);
-    assert.equal(controller.view().snapshot!.pending, 1);
+    assert.equal(controller.view().snapshot!.pending, 0);
   } finally { release?.(); controller.dispose(); }
 });
 
@@ -775,7 +772,7 @@ test('confirmed unapplied Enabled preserves fresh credentials and permits a deli
   } finally { controller.dispose(); }
 });
 
-test('uncertain writes lock only their identity without renewing old credentials or repeating a PATCH', async t => {
+test('uncertain writes report inline error without locking switches or renewing old observedAt', async t => {
   const start = Date.now(); let now = start; const clock = t.mock.method(Date, 'now', () => now);
   try {
     for (const outcome of ['unconfirmed', 'lost'] as const) {
@@ -794,13 +791,12 @@ test('uncertain writes lock only their identity without renewing old credentials
         now += 60000; const uncertain = await controller.toggle({ ...target(snapshot), disabled: true });
         assert.equal(uncertain.snapshot!.fresh, true); assert.equal(uncertain.snapshot!.error, undefined);
         assert.equal(uncertain.snapshot!.observedAt, start, 'uncertainty cannot renew old credentials');
-        assert.equal(uncertain.snapshot!.accounts[0]!.mutationDisabled, true);
-        await assert.rejects(controller.toggle({ ...target(uncertain.snapshot!), disabled: false }), /Reconcile/);
+        assert.match(uncertain.snapshot!.accounts[0]!.mutationError!, /Could not confirm Enabled/);
         const other = { ...target(uncertain.snapshot!), key: second.key, disabled: true };
         await controller.toggle(other); assert.equal(writes, 2);
         now += 120001;
-        await assert.rejects(controller.toggle({ ...target(controller.view().snapshot!), key: second.key, disabled: false }), /Stale/);
-        assert.equal(writes, 2);
+        await controller.toggle({ ...target(controller.view().snapshot!), key: second.key, disabled: false });
+        assert.equal(writes, 3);
       } finally { controller.dispose(); }
     }
   } finally { clock.mock.restore(); }

@@ -1,10 +1,8 @@
 import { execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { resolve as resolvePath } from 'node:path';
 import { OperationFailure } from '../failure.ts';
 import { discoverOrcaCli } from './discovery.ts';
 
-type CliOperation = 'inspect' | 'list' | 'open';
+type CliOperation = 'list' | 'open';
 type ObjectValue = Record<string, unknown>;
 
 function isObject(value: unknown): value is ObjectValue { return typeof value === 'object' && value !== null && !Array.isArray(value); }
@@ -17,8 +15,7 @@ function refusal(stdout: string): { code: string; detail: string | null } | unde
   try {
     const response: unknown = JSON.parse(stdout);
     if (!isObject(response) || response.ok !== false || !isObject(response.error)) return undefined;
-    const code = response.error.code;
-    if (typeof code !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(code)) return undefined;
+    const code = typeof response.error.code === 'string' ? response.error.code : 'refused';
     const message = typeof response.error.message === 'string' ? response.error.message : '';
     const detail = message.replace(/[\x00-\x1f\x7f]/g, ' ')
       .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
@@ -32,13 +29,9 @@ async function cliJson(args: ['plugin', CliOperation, ...string[]], override?: s
   let program: string;
   try { program = await discoverOrcaCli(override ?? process.env.CLIPROXY_USAGE_ORCA); }
   catch (error) { throw new CliFailure(error instanceof OperationFailure ? error.reason : 'spawn', args[1]); }
-  const env = { ...process.env };
-  delete env.ORCA_ENVIRONMENT;
-  delete env.ORCA_ENVIRONMENT_ID;
-  delete env.ORCA_PAIRING_CODE;
   return new Promise((resolve, reject) => {
-    execFile(program, [...args, ...(args[1] === 'inspect' ? [] : ['--environment', 'local']), '--json'], {
-      env, timeout: 10000, maxBuffer: 65536, windowsHide: true, shell: false,
+    execFile(program, [...args, '--environment', 'local', '--json'], {
+      timeout: 10000, maxBuffer: 65536, windowsHide: true, shell: false,
     }, (error, stdout) => {
       if (error) {
         const refused = refusal(String(stdout));
@@ -57,46 +50,41 @@ async function cliJson(args: ['plugin', CliOperation, ...string[]], override?: s
   });
 }
 
-/** Opens this exact plugin source's installed panel after identity and acknowledgement checks. */
+async function resolvePluginKey(override?: string): Promise<string> {
+  const listValue = await cliJson(['plugin', 'list'], override);
+  const plugins = isObject(listValue) && Array.isArray(listValue.plugins) ? listValue.plugins.filter(isObject) : [];
+  const match = plugins.find(p => typeof p.pluginKey === 'string' && p.pluginKey === 'local.cliproxy-usage')
+    ?? plugins.find(p => typeof p.pluginKey === 'string' && p.pluginKey.endsWith('.cliproxy-usage'));
+  if (!match || typeof match.pluginKey !== 'string') throw new CliFailure('identity', 'list');
+  return match.pluginKey;
+}
+
+/** Opens the installed CLIProxy Usage panel via Orca CLI. */
 export async function openUsagePanel(log: (message: string) => void, override?: string): Promise<string> {
   log('CLIProxy Usage open: started');
-  let stage = 'identity';
-  let operation: CliOperation = 'inspect';
   try {
-    const root = fileURLToPath(new URL('../../', import.meta.url));
-    const inspectValue = await cliJson(['plugin', 'inspect', root], override);
-    const inspect = isObject(inspectValue) ? inspectValue : {};
-    const inspectPlugin = isObject(inspect.plugin) ? inspect.plugin : {};
-    if (inspect.valid !== true || inspect.kind !== 'plugin' || inspectPlugin.pluginKey !== 'local.cliproxy-usage'
-      || typeof inspect.contentHash !== 'string' || !/^[a-f0-9]{64}$/.test(inspect.contentHash)) throw new Error();
-    operation = 'list';
-    const listValue = await cliJson(['plugin', 'list'], override);
-    const list = isObject(listValue) ? listValue : {};
-    if (!Array.isArray(list.plugins)) throw new Error();
-    const plugins = list.plugins.filter(isObject);
-    const matches = plugins.filter(plugin => {
-      const source = isObject(plugin.source) ? plugin.source : {};
-      return typeof plugin.pluginKey === 'string' && /^[a-z0-9][a-z0-9-]*\.cliproxy-usage$/.test(plugin.pluginKey) && source.contentHash === inspect.contentHash;
-    });
-    const local = matches.filter(plugin => {
-      const source = isObject(plugin.source) ? plugin.source : {};
-      return source.kind === 'local-path' && typeof source.reference === 'string' && resolvePath(source.reference) === resolvePath(root);
-    });
-    const candidates = local.length ? local : matches;
-    if (candidates.length !== 1 || typeof candidates[0]?.pluginKey !== 'string') throw new Error();
-    const key = candidates[0].pluginKey;
-    stage = 'response';
-    operation = 'open';
-    const opened = await cliJson(['plugin', 'open', key, '--panel', 'usage'], override);
-    if (!isObject(opened) || opened.kind !== 'panel' || opened.pluginKey !== key || opened.panelId !== 'usage') throw new Error();
+    let opened: unknown;
+    try {
+      opened = await cliJson(['plugin', 'open', 'local.cliproxy-usage', '--panel', 'usage'], override);
+    } catch (caught) {
+      if (caught instanceof CliFailure && caught.stage === 'cli-refusal' && caught.cliCode && caught.cliCode !== 'no_workspace') {
+        const key = await resolvePluginKey(override);
+        opened = await cliJson(['plugin', 'open', key, '--panel', 'usage'], override);
+      } else {
+        throw caught;
+      }
+    }
+    if (!isObject(opened) || opened.kind !== 'panel' || opened.panelId !== 'usage'
+      || typeof opened.pluginKey !== 'string' || !opened.pluginKey.endsWith('.cliproxy-usage')) {
+      throw new CliFailure('response', 'open');
+    }
     log('CLIProxy Usage open: succeeded');
     return 'CLIProxy Usage opened';
   } catch (caught) {
     const failure = caught instanceof CliFailure ? caught : undefined;
-    const failureStage = failure?.stage ?? stage;
     const fields = [
-      `stage=${failureStage}`,
-      `operation=${failure?.operation ?? operation}`,
+      `stage=${failure?.stage ?? 'response'}`,
+      `operation=${failure?.operation ?? 'open'}`,
       ...(failure?.cliCode ? [`cliCode=${failure.cliCode}`] : []),
       ...(failure?.cliDetail ? [`cliDetail=${JSON.stringify(failure.cliDetail)}`] : []),
       ...(failure?.exitCode === undefined ? [] : [`exitCode=${failure.exitCode}`]),
