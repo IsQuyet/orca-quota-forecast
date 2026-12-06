@@ -10,7 +10,12 @@
   <header id="header"></header>
   <div id="notice" role="status" aria-live="polite"></div>
   <div id="subnav"></div>
-  <main id="content" aria-label="CLIProxy account usage" tabindex="-1"></main>
+  <div id="scroll-shell" class="scroll-shell">
+    <main id="content" aria-label="CLIProxy account usage" tabindex="-1"></main>
+    <div id="overlay-scrollbar" class="overlay-scrollbar" aria-hidden="true">
+      <div id="overlay-thumb" class="overlay-scrollbar-thumb"></div>
+    </div>
+  </div>
   <nav id="tabbar" aria-label="Primary views"></nav>
   <script type="module" src="./panel.mjs"></script>
 </body>

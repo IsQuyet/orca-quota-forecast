@@ -7,9 +7,14 @@ const BAND_COLORS = ['#0a84ff', '#30d158', '#ff9f0a', '#bf5af2', '#64d2ff', '#ff
 
 const header = document.getElementById('header');
 const subnav = document.getElementById('subnav');
+const scrollShell = document.getElementById('scroll-shell');
 const content = document.getElementById('content');
+const overlayScrollbar = document.getElementById('overlay-scrollbar');
+const overlayThumb = document.getElementById('overlay-thumb');
 const notice = document.getElementById('notice');
 const tabbar = document.getElementById('tabbar');
+let scrollActivityTimer;
+let draggingScrollbar = null;
 
 let view;
 let detailKey = null;
@@ -573,7 +578,27 @@ function renderSubnav() {
     pill.append(el('span', plan, 'plan-pill-name'), el('span', `${availableCount}/${members.length}`, 'plan-pill-count'));
     strip.append(pill);
   }
+  const updatePlanFade = () => {
+    const overflow = strip.scrollWidth > strip.clientWidth + 1;
+    if (!overflow) { delete strip.dataset.fade; return; }
+    const left = strip.scrollLeft > 1;
+    const right = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+    if (left && right) strip.dataset.fade = 'both';
+    else if (right) strip.dataset.fade = 'right';
+    else if (left) strip.dataset.fade = 'left';
+    else delete strip.dataset.fade;
+  };
+  strip.addEventListener('scroll', updatePlanFade, { passive: true });
+  strip.addEventListener('wheel', event => {
+    if (strip.scrollWidth <= strip.clientWidth + 1) return;
+    if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      event.preventDefault();
+      strip.scrollLeft += event.deltaY;
+      updatePlanFade();
+    }
+  }, { passive: false });
   subnav.append(strip);
+  requestAnimationFrame(updatePlanFade);
 }
 
 function renderList() {
@@ -1406,7 +1431,66 @@ function render(fromBackground = false) {
 
   renderedPageMode = pageMode;
   content.scrollTop = scroll;
+  syncOverlayScrollbar();
   if (focus) [...document.querySelectorAll('[data-focus]')].find(node => node.dataset.focus === focus)?.focus({ preventScroll: true });
+}
+
+function syncOverlayScrollbar() {
+  if (!scrollShell || !overlayScrollbar || !overlayThumb) return;
+  const maxScroll = content.scrollHeight - content.clientHeight;
+  if (maxScroll <= 1) {
+    scrollShell.classList.remove('is-scrollable');
+    return;
+  }
+  scrollShell.classList.add('is-scrollable');
+  const trackHeight = overlayScrollbar.clientHeight || Math.max(0, content.clientHeight - 8);
+  const thumbHeight = Math.max(24, Math.round((content.clientHeight / content.scrollHeight) * trackHeight));
+  const travel = Math.max(0, trackHeight - thumbHeight);
+  const top = Math.round((content.scrollTop / maxScroll) * travel);
+  overlayThumb.style.height = `${thumbHeight}px`;
+  overlayThumb.style.transform = `translateY(${top}px)`;
+}
+
+content.addEventListener('scroll', () => {
+  syncOverlayScrollbar();
+  if (!scrollShell) return;
+  scrollShell.classList.add('is-scrolling');
+  clearTimeout(scrollActivityTimer);
+  scrollActivityTimer = setTimeout(() => scrollShell.classList.remove('is-scrolling'), 700);
+}, { passive: true });
+
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => {
+    syncOverlayScrollbar();
+    const strip = subnav.querySelector('.plan-pills');
+    if (strip) strip.dispatchEvent(new Event('scroll'));
+  }).observe(content);
+}
+
+if (overlayThumb && overlayScrollbar && scrollShell) {
+  overlayThumb.addEventListener('pointerdown', event => {
+    const maxScroll = content.scrollHeight - content.clientHeight;
+    if (maxScroll <= 1) return;
+    event.preventDefault();
+    const trackHeight = overlayScrollbar.clientHeight || Math.max(0, content.clientHeight - 8);
+    const thumbHeight = Math.max(24, Math.round((content.clientHeight / content.scrollHeight) * trackHeight));
+    const travel = Math.max(1, trackHeight - thumbHeight);
+    draggingScrollbar = { startY: event.clientY, startScroll: content.scrollTop, maxScroll, travel };
+    scrollShell.classList.add('is-dragging');
+    overlayThumb.setPointerCapture?.(event.pointerId);
+  });
+  overlayThumb.addEventListener('pointermove', event => {
+    if (!draggingScrollbar) return;
+    const deltaY = event.clientY - draggingScrollbar.startY;
+    content.scrollTop = draggingScrollbar.startScroll + (deltaY / draggingScrollbar.travel) * draggingScrollbar.maxScroll;
+  });
+  const endDrag = () => {
+    if (!draggingScrollbar) return;
+    draggingScrollbar = null;
+    scrollShell.classList.remove('is-dragging');
+  };
+  overlayThumb.addEventListener('pointerup', endDrag);
+  overlayThumb.addEventListener('pointercancel', endDrag);
 }
 
 document.addEventListener('pointerdown', event => {

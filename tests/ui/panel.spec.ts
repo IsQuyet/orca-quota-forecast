@@ -478,12 +478,12 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
 
   await page.getByRole('tab', { name: 'Forecast', exact: true }).click();
   await expect(page.locator('.forecast-card-title')).toHaveCount(2);
-  await expect(page.locator('.forecast-card-title').nth(0)).toHaveText('Claude & GPT · 5-hour');
-  await expect(page.locator('.forecast-card-title').nth(1)).toHaveText('Gemini Models · 5-hour');
+  await expect(page.locator('.forecast-card-title').nth(0)).toHaveText('Gemini Models · 5-hour');
+  await expect(page.locator('.forecast-card-title').nth(1)).toHaveText('Claude & GPT · 5-hour');
 });
 
-test('plan subscription pills wrap cleanly across rows at narrow widths', async ({ page }) => {
-  await page.setViewportSize({ width: 297, height: 700 });
+test('plan pills scroll cleanly on single row via wheel and floating overlay scrollbar uses zero layout width', async ({ page }) => {
+  await page.setViewportSize({ width: 297, height: 380 });
   await fixture(page);
   await page.evaluate(async () => {
     const host = window as any; const state = await host.orca.plugin.request('usage.state');
@@ -498,9 +498,18 @@ test('plan subscription pills wrap cleanly across rows at narrow widths', async 
     host.push({ ...state, targetProvider: 'codex' });
   });
   const pillTops = await page.locator('#subnav .plan-pill').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().top));
-  expect(Math.max(...pillTops) - Math.min(...pillTops)).toBeGreaterThan(10);
-  const containerScroll = await page.locator('#subnav .plan-pills').evaluate(el => ({ scrollW: el.scrollWidth, clientW: el.clientWidth }));
-  expect(containerScroll.scrollW).toBeLessThanOrEqual(containerScroll.clientW + 1);
+  expect(Math.max(...pillTops) - Math.min(...pillTops)).toBeLessThan(4);
+  const pills = page.locator('#subnav .plan-pills');
+  const stripMetrics = await pills.evaluate(el => ({ scrollW: el.scrollWidth, clientW: el.clientWidth, scrollLeft: el.scrollLeft, fade: (el as HTMLElement).dataset.fade }));
+  expect(stripMetrics.scrollW).toBeGreaterThan(stripMetrics.clientW);
+  expect(stripMetrics.fade).toBe('right');
+
+  await pills.dispatchEvent('wheel', { deltaY: 120, deltaX: 0, bubbles: true, cancelable: true });
+  await expect.poll(() => pills.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+
+  await expect(page.locator('#scroll-shell')).toHaveClass(/is-scrollable/);
+  const thumbHeight = await page.locator('#overlay-thumb').evaluate(el => el.getBoundingClientRect().height);
+  expect(thumbHeight).toBeGreaterThanOrEqual(24);
 });
 
 test('Connections opens clickable Local settings and toggles includeLocal cleanly', async ({ page }) => {
