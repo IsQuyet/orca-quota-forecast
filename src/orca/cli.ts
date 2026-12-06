@@ -59,6 +59,12 @@ async function resolvePluginKey(override?: string): Promise<string> {
   return match.pluginKey;
 }
 
+function isWorkspaceMissingRefusal(failure?: CliFailure): boolean {
+  if (!failure || failure.stage !== 'cli-refusal') return false;
+  if (failure.cliCode === 'no_workspace') return true;
+  return failure.cliCode === 'invalid_argument' && /open workspace|none is showing/i.test(failure.cliDetail ?? '');
+}
+
 /** Opens the installed CLIProxy Usage panel via Orca CLI. */
 export async function openUsagePanel(log: (message: string) => void, override?: string): Promise<string> {
   log('CLIProxy Usage open: started');
@@ -67,7 +73,7 @@ export async function openUsagePanel(log: (message: string) => void, override?: 
     try {
       opened = await cliJson(['plugin', 'open', 'local.cliproxy-usage', '--panel', 'usage'], override);
     } catch (caught) {
-      if (caught instanceof CliFailure && caught.stage === 'cli-refusal' && caught.cliCode && caught.cliCode !== 'no_workspace') {
+      if (caught instanceof CliFailure && caught.stage === 'cli-refusal' && !isWorkspaceMissingRefusal(caught)) {
         const key = await resolvePluginKey(override);
         opened = await cliJson(['plugin', 'open', key, '--panel', 'usage'], override);
       } else {
@@ -90,10 +96,11 @@ export async function openUsagePanel(log: (message: string) => void, override?: 
       ...(failure?.exitCode === undefined ? [] : [`exitCode=${failure.exitCode}`]),
     ];
     log(`CLIProxy Usage open: failed ${fields.join(' ')}`);
+    if (isWorkspaceMissingRefusal(failure)) {
+      return 'Open or switch to a project workspace first to show the CLIProxy Usage panel.';
+    }
     throw new Error(failure?.stage === 'cli-missing'
       ? 'Orca CLI was not found. Set “Orca CLI path override” in the plugin settings.'
-      : failure?.cliCode === 'no_workspace'
-        ? 'No workspace is open. Open a project workspace, then click the status bar item again.'
-        : 'Could not open CLIProxy Usage panel');
+      : 'Could not open CLIProxy Usage panel');
   }
 }

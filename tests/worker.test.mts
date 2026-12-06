@@ -53,14 +53,19 @@ test('status and palette command rejects a CLI JSON refusal instead of reporting
 });
 
 test('CLI refusal code is logged without copying its message and gives a workspace hint', async t => {
-  await withOpenCommand(t, {
-    error: Object.assign(new Error('private cli details'), { code: 1 }),
-    stdout: JSON.stringify({ ok: false, error: { code: 'no_workspace', message: 'Workspace missing at C:\\private\\project' } }),
-  }, async worker => {
-    await assert.rejects(worker.command('usage.open'), /No workspace is open\. Open a project workspace, then click the status bar item again\./);
-    assert.ok(worker.logs.includes('CLIProxy Usage open: failed stage=cli-refusal operation=open cliCode=no_workspace cliDetail="Workspace missing at [path]"'));
-    assert.ok(!worker.logs.join(' ').includes('C:\\private\\project'));
-  });
+  for (const [cliCode, message, expectedLogDetail] of [
+    ['no_workspace', 'Workspace missing at C:\\private\\project', 'Workspace missing at [path]'],
+    ['invalid_argument', 'Orca shows plugin panels and editors beside an open workspace, and none is showing or could be selected.', 'Orca shows plugin panels and editors beside an open workspace, and none is showing or could be selected.'],
+  ] as const) {
+    await withOpenCommand(t, {
+      error: Object.assign(new Error('private cli details'), { code: 1 }),
+      stdout: JSON.stringify({ ok: false, error: { code: cliCode, message } }),
+    }, async worker => {
+      assert.equal(await worker.command('usage.open'), 'Open or switch to a project workspace first to show the CLIProxy Usage panel.');
+      assert.ok(worker.logs.includes(`CLIProxy Usage open: failed stage=cli-refusal operation=open cliCode=${cliCode} cliDetail="${expectedLogDetail}"`));
+      assert.ok(!worker.logs.join(' ').includes('C:\\private\\project'));
+    });
+  }
 });
 
 test('status and palette command logs dispatch and validated panel-open acknowledgement', async t => {
