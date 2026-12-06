@@ -14,7 +14,7 @@ export class OperationFailure extends Error {
 export function failureDiagnostic(operation: 'read' | 'rich', stage: 'queue' | 'transport' | 'apply' | 'reconcile' | 'rich', error: unknown, started: number) {
   const failure = error instanceof OperationFailure ? error : null;
   const elapsed = Date.now() - started;
-  return `CLIProxy Usage failure operation=${operation} stage=${stage} reason=${failure?.reason ?? 'unexpected'} elapsedMs=${Number.isFinite(elapsed) ? Math.max(0, Math.round(elapsed)) : 0}`
+  return `Quota Forecast failure operation=${operation} stage=${stage} reason=${failure?.reason ?? 'unexpected'} elapsedMs=${Number.isFinite(elapsed) ? Math.max(0, Math.round(elapsed)) : 0}`
     + (failure?.exitCode === undefined ? '' : ` exitCode=${failure.exitCode}`)
     + (failure?.signal === undefined ? '' : ` signal=${failure.signal}`);
 }

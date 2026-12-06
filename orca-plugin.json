@@ -1,10 +1,10 @@
 {
   "manifestVersion": 2,
   "id": "cliproxy-usage",
-  "name": "CLIProxy Usage",
+  "name": "Quota Forecast",
   "version": "0.2.0",
-  "description": "Codex, Claude, and Antigravity account usage from Direct CPA and Local Orca connections.",
-  "repository": "https://github.com/shumkov/orca-cliproxy-usage",
+  "description": "Codex, Claude, and Antigravity quota monitoring, capacity recovery forecast, and Direct CPA management for Orca.",
+  "repository": "https://github.com/IsQuyet/orca-quota-forecast",
   "execution": "trusted-worker",
   "pluginApi": 1,
   "engines": {
@@ -26,7 +26,7 @@
     "panels": [
       {
         "id": "usage",
-        "title": "CLIProxy Usage",
+        "title": "Quota Forecast",
         "icon": "gauge",
         "entry": "src/panel.html",
         "ui": "html"
@@ -35,19 +35,19 @@
     "commands": [
       {
         "id": "usage.open",
-        "title": "CLIProxy: Open Usage"
+        "title": "Quota Forecast: Open"
       },
       {
         "id": "usage.openCodex",
-        "title": "CLIProxy: Open Codex Usage"
+        "title": "Quota Forecast: Open Codex"
       },
       {
         "id": "usage.openClaude",
-        "title": "CLIProxy: Open Claude Usage"
+        "title": "Quota Forecast: Open Claude"
       },
       {
         "id": "usage.openAntigravity",
-        "title": "CLIProxy: Open Antigravity Usage"
+        "title": "Quota Forecast: Open Antigravity"
       }
     ],
     "statusBarItems": [
@@ -87,19 +87,19 @@
   },
   "license": "MIT",
   "author": {
-    "name": "Ivan Shumkov",
-    "url": "https://github.com/shumkov"
+    "name": "IsQuyet",
+    "url": "https://github.com/IsQuyet"
   },
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "CLIProxy Usage: Codex and Claude quota from direct CPA and local connections, with an illustrative gauge."
+    "alt": "Quota Forecast for Orca: Codex, Claude, and Antigravity capacity forecast curves, remaining quotas, and account controls."
   },
   "screenshots": [
     {
       "path": "assets/gallery.png",
-      "alt": "Compact, Detailed and account detail views with fictional accounts and simulated quota.",
-      "caption": "Synthetic demo data. Compact overview, detailed windows, and an account with usage and credits."
+      "alt": "Forecast curves, Accounts overview, and Credential detail with Codex reset credit redemption (synthetic demo data).",
+      "caption": "Synthetic demo: Forecast recovery curve, Accounts overview, and Credential detail with Codex reset credits."
     }
   ]
 }

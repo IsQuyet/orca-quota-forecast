@@ -1,6 +1,10 @@
 {
-  "name": "cliproxy-orca",
+  "name": "orca-quota-forecast",
   "version": "0.2.0",
+  "description": "Codex, Claude, and Antigravity quota monitoring, capacity recovery forecast, and Direct CPA management for Orca.",
+  "license": "MIT",
+  "repository": "https://github.com/IsQuyet/orca-quota-forecast",
+  "author": "IsQuyet",
   "private": true,
   "type": "module",
   "scripts": {
