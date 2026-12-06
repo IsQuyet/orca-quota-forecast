@@ -545,7 +545,10 @@ function renderWindowRow(window, detailed = false) {
 function groupAccountsByPlan(accounts) {
   const entries = accounts
     .filter(account => account.provider === selectedProvider)
-    .sort((a, b) => subscriptionLabel(a).localeCompare(subscriptionLabel(b)) || a.email.localeCompare(b.email) || a.key.localeCompare(b.key));
+    .sort((a, b) => subscriptionLabel(a).localeCompare(subscriptionLabel(b))
+      || Number(a.disabled === true) - Number(b.disabled === true)
+      || a.email.localeCompare(b.email)
+      || a.key.localeCompare(b.key));
   const groups = new Map();
   for (const account of entries) {
     const plan = subscriptionLabel(account);

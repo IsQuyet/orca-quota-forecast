@@ -131,6 +131,9 @@ test('status badges are unified and orthogonal to quota bar colors', async ({ pa
 
   await expect(page.locator('[data-account="entry-4"] .badge')).toHaveText('Sign-in required');
   await expect(page.locator('body')).not.toContainText(/Cooling down|Limit reached/);
+
+  const keys = await page.locator('.account').evaluateAll(nodes => nodes.map(n => n.getAttribute('data-account')));
+  expect(keys.indexOf('entry-1')).toBeGreaterThan(keys.indexOf('entry-4'));
 });
 
 test('accounts display remaining percentages and multi-window bars without mode toggles', async ({ page }) => {
