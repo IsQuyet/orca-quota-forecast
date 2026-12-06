@@ -518,6 +518,15 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
   });
   await expect(page.locator('.forecast-card-head-empty .forecast-card-title').first()).toHaveText('5-hour');
   await expect(page.locator('.forecast-card-head-empty .forecast-empty-status').first()).toHaveText('1 missing or stale quota');
+
+  // Period card refresh button requests usage.refreshPool targeting only the affected stale/missing credential keys.
+  const fiveHourRefresh = page.locator('.forecast-card').first().locator('.forecast-refresh-btn');
+  await expect(fiveHourRefresh).toBeVisible();
+  await fiveHourRefresh.click();
+  await expect.poll(() => page.evaluate(() => {
+    const req = (window as any).requests.find((r: any) => r.name === 'usage.refreshPool');
+    return req?.input?.keys ?? null;
+  })).toEqual(['agy-1']);
 });
 
 test('plan pills scroll cleanly on single row via wheel and floating overlay scrollbar uses zero layout width', async ({ page }) => {

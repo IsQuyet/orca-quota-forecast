@@ -72,6 +72,7 @@ export async function fixture(page: Page, theme = 'dark') {
           host.detailsWaiting = false;
         }
         if (name === 'usage.refresh' && host.holdRefresh) await new Promise<void>(resolve => { host.releaseRefresh = resolve; });
+        if (name === 'usage.refreshPool' && host.holdRefresh) await new Promise<void>(resolve => { host.releaseRefresh = resolve; });
         if (name === 'usage.toggle') {
           host.togglePending = true;
           await new Promise<void>(resolve => { host.resolveToggle = resolve; });

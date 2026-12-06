@@ -38,6 +38,7 @@ let editingLocal = false;
 const localIntents = new Map();
 const localMutationErrors = new Map();
 const collapsedPlans = new Set();
+const refreshingPools = new Set();
 let restoreToggleFocusKey = null;
 let freshnessTimer;
 let hostGeneration = 0;
@@ -238,6 +239,7 @@ function adopt(next) {
     hostGeneration++; detailSerial++;
     detailKey = null; returnScroll = 0; returnFocus = null; message = ''; detailsLoading = false;
     localIntents.clear(); localMutationErrors.clear(); busy = false; hostMenuOpen = false;
+    refreshingPools.clear();
     if (pageMode === 'detail') pageMode = 'accounts';
   }
   view = next;
@@ -711,9 +713,40 @@ function areaPath(points, segmentIndex, x, y) {
   return `${path} Z`;
 }
 
+function forecastRefreshButton(pool, title) {
+  const poolId = `${selectedProvider}:${pool.group ?? ''}:${pool.period}`;
+  const staleKeys = pool.staleKeys ?? [];
+  const memberKeys = pool.memberKeys ?? [];
+  const affectedKeys = staleKeys.length ? staleKeys : memberKeys;
+  const refreshing = refreshingPools.has(poolId) || affectedKeys.some(key => view?.snapshot?.loadingDetails?.includes(key));
+  const label = staleKeys.length
+    ? `Refresh ${affectedKeys.length} affected credential(s) for ${title}`
+    : `Refresh quota for ${title}`;
+  const btn = iconButton(label, 'refresh', async () => {
+    const generation = hostGeneration;
+    refreshingPools.add(poolId);
+    render();
+    try {
+      await request('usage.refreshPool', {
+        profileId: view?.selectedHost,
+        revision: view?.snapshot?.revision,
+        keys: affectedKeys,
+      });
+    } finally {
+      refreshingPools.delete(poolId);
+      if (generation === hostGeneration) render();
+    }
+  }, { disabled: refreshing || !affectedKeys.length, focus: `forecast-refresh:${poolId}` });
+  btn.classList.add('forecast-refresh-btn');
+  if (refreshing) btn.classList.add('reading');
+  btn.setAttribute('aria-busy', String(refreshing));
+  return btn;
+}
+
 function renderForecastCard(pool, grouped = false) {
   const card = el('section', undefined, 'forecast-card');
   const title = grouped || !pool.group ? periodLabel(pool.period) : `${pool.group} · ${periodLabel(pool.period)}`;
+  const refreshBtn = forecastRefreshButton(pool, title);
 
   if (!pool.points.length) {
     card.classList.add('forecast-card-empty');
@@ -722,7 +755,9 @@ function renderForecastCard(pool, grouped = false) {
     const statusText = pool.excluded
       ? `${pool.excluded} missing or stale quota`
       : 'No upcoming reset in this cycle';
-    head.append(el('span', statusText, 'forecast-empty-status'));
+    const headRight = el('div', undefined, 'forecast-head-right');
+    headRight.append(el('span', statusText, 'forecast-empty-status'), refreshBtn);
+    head.append(headRight);
     card.append(head);
     return card;
   }
@@ -748,7 +783,10 @@ function renderForecastCard(pool, grouped = false) {
   valueLine.append(valueNum, valueUnit);
   readout.append(valueLine);
 
-  head.append(headLeft, readout);
+  const headRight = el('div', undefined, 'forecast-head-right');
+  headRight.append(readout, refreshBtn);
+
+  head.append(headLeft, headRight);
   card.append(head);
 
   const latest = pool.points.at(-1).at;
