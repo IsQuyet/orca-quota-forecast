@@ -38,7 +38,7 @@ export function subscriptionLabel(account) {
 }
 
 function nextCredentialAvailability(account, now) {
-  if (account.disabled || account.requiresSignIn || account.unavailable) return null;
+  if (account.disabled || account.requiresSignIn) return null;
   const deadlines = (account.cooldowns ?? [])
     .filter(item => item.scope !== 'model' && Number.isFinite(item.retryAt) && item.retryAt > now)
     .map(item => item.retryAt);
@@ -99,7 +99,7 @@ function projectPool(pool, now) {
 
   const ordered = [...valid].sort((a, b) => credentialLabel(a.account).localeCompare(credentialLabel(b.account)) || a.account.key.localeCompare(b.account.key));
   const state = new Map(ordered.map(member => {
-    const canResume = !member.account.disabled && !member.account.requiresSignIn && !member.account.unavailable;
+    const canResume = !member.account.disabled && !member.account.requiresSignIn;
     const cooldownUntil = nextCredentialAvailability(member.account, now);
     const unavailableUntil = cooldownUntil !== null && member.blockedByWeekly !== null
       ? Math.max(cooldownUntil, member.blockedByWeekly)
@@ -145,7 +145,7 @@ function projectPool(pool, now) {
     for (const event of group) {
       const item = state.get(event.member);
       const before = item.active ? item.remaining : 0;
-      const canResume = !event.member.account.disabled && !event.member.account.requiresSignIn && !event.member.account.unavailable;
+      const canResume = !event.member.account.disabled && !event.member.account.requiresSignIn;
       if (event.kind === 'reset') {
         item.remaining = 1;
         if (canResume && (item.unavailableUntil === null || item.unavailableUntil <= at)) item.active = true;

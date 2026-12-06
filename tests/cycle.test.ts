@@ -181,3 +181,28 @@ test('weekly exhaustion still locks 5-hour window to zero when 5-hour resetAt is
   assert.equal(fiveHour!.events[0]!.kind, 'cooldown');
   assert.equal(Math.round(fiveHour!.points.at(-1)!.value), 80);
 });
+
+test('CPA unavailable routing flag does not block current unspent cycles or future reset recovery', () => {
+  const now = Date.now();
+  // Real CPA marks exhausted entries with unavailable: true alongside quota_blocked: true.
+  const fiveHourSpent = account('cpa-5h', 'Team', [
+    window(300, 100, now + 90 * 60_000, now),
+    window(10080, 63, now + 3 * 86400_000, now),
+  ], { provider: 'claude', available: false, quotaBlocked: true, unavailable: true });
+  const weeklySpent = account('cpa-7d', 'Team', [
+    window(300, 20, now + 60 * 60_000, now),
+    window(10080, 100, now + 2 * 86400_000, now),
+  ], { provider: 'claude', available: false, quotaBlocked: true, unavailable: true });
+
+  const pools = cyclePools([fiveHourSpent, weeklySpent], 'claude', now);
+  const fiveHour = pools.find(p => p.period === 300)!;
+  const weekly = pools.find(p => p.period === 10080)!;
+  assert.equal(Math.round(fiveHour.points[0]!.value), 0);
+  assert.equal(fiveHour.events.length, 1);
+  assert.equal(Math.round(fiveHour.points.at(-1)!.value), 50);
+
+  // Weekly must include cpa-5h's unspent 37% right now (37 / 2 ≈ 19%) and recover both resets.
+  assert.equal(Math.round(weekly.points[0]!.value), 19);
+  assert.equal(weekly.events.length, 2);
+  assert.equal(Math.round(weekly.points.at(-1)!.value), 100);
+});
