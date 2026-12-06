@@ -10,4 +10,4 @@ Enabled changes require a recent authoritative credential snapshot, the same hos
 
 The panel retains observations during background reads, keeps pending switches at their requested value, and locks only the affected mutation. Host/profile changes cancel obsolete work and isolate old responses. Connection errors remain visible alongside retained data. Quota display recency does not relax credential mutation freshness or automatic ranking.
 
-Runtime dependencies are Node built-ins supplied by Orca; only Local profiles require Python's standard library. The TypeScript entry is loaded directly by Orca. Development dependencies are not required for installation.
+Runtime dependencies are Node built-ins and the Orca CLI supplied by Orca; no external packages or Python runtime are required. The TypeScript entry is loaded directly by Orca, and development dependencies are not required for installation.
