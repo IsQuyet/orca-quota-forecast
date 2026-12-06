@@ -233,3 +233,24 @@ test('Antigravity model groups produce independent cycle pools per (group, perio
   assert.equal(Math.round(claude5h.points[0]!.value), 48);
   assert.equal(Math.round(gemini5h.points[0]!.value), 99);
 });
+
+test('non-strict forecast keeps in-cycle cached accounts while excluding expired stale windows', () => {
+  const now = Date.now();
+  const inCycleCached = account('cached-in-cycle', 'Pro', [
+    { id: 'gemini-10080', group: 'Gemini Models', label: 'Weekly', minutes: 10080, usedPercent: 54, resetAt: now + 2 * 86400_000, observedAt: now - 13 * 3600_000 },
+    { id: 'gemini-300', group: 'Gemini Models', label: '5 hours', minutes: 300, usedPercent: 0, resetAt: now - 60_000, observedAt: now - 13 * 3600_000 },
+  ], { provider: 'antigravity' });
+
+  const strictPools = cyclePools([inCycleCached], 'antigravity', now);
+  assert.equal(strictPools[0]!.points.length, 0);
+  assert.equal(strictPools[1]!.points.length, 0);
+
+  const forecastPools = cyclePools([inCycleCached], 'antigravity', now, { strictFreshness: false });
+  const fiveHour = forecastPools.find(p => p.period === 300)!;
+  const weekly = forecastPools.find(p => p.period === 10080)!;
+  assert.equal(fiveHour.points.length, 0);
+  assert.equal(fiveHour.excluded, 1);
+  assert.equal(Math.round(weekly.points[0]!.value), 46);
+  assert.equal(weekly.staleIncluded, 1);
+  assert.equal(weekly.oldestObservedAt, now - 13 * 3600_000);
+});

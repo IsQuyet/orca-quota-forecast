@@ -491,17 +491,31 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
   await expect(page.locator('.forecast-card-title').nth(0)).toHaveText('5-hour');
   await expect(page.locator('.forecast-card-title').nth(1)).toHaveText('5-hour');
 
-  // Stale grouped pools place the missing/stale count cleanly on the right side of the card header without repeating group titles.
+  // Cached observations from an unexpired cycle stay charted with a cached-age note.
   await page.evaluate(async () => {
     const host = window as any; const state = await host.orca.plugin.request('usage.state');
-    const staleAt = Date.now() - 600_000;
+    const cachedAt = Date.now() - 600_000;
     const agy = state.snapshot.accounts.find((a: any) => a.provider === 'antigravity');
     if (agy) {
-      agy.windows = agy.windows.map((w: any) => ({ ...w, observedAt: staleAt }));
+      agy.windows = agy.windows.map((w: any) => ({ ...w, observedAt: cachedAt }));
     }
     host.push({ ...state, targetProvider: 'antigravity' });
   });
   await expect(page.locator('.forecast-group-head h3')).toHaveText(['Gemini Models', 'Claude & GPT']);
+  await expect(page.locator('.forecast-card .forecast-chart')).toHaveCount(2);
+  await expect(page.locator('.forecast-card').first()).toContainText('1 cached (updated 10m ago).');
+
+  // Expired cycles (>4m old and past resetAt) render compact missing/stale status on the right of the header.
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state');
+    const cachedAt = Date.now() - 600_000;
+    const expiredReset = Date.now() - 60_000;
+    const agy = state.snapshot.accounts.find((a: any) => a.provider === 'antigravity');
+    if (agy) {
+      agy.windows = agy.windows.map((w: any) => ({ ...w, observedAt: cachedAt, resetAt: expiredReset }));
+    }
+    host.push({ ...state, targetProvider: 'antigravity' });
+  });
   await expect(page.locator('.forecast-card-head-empty .forecast-card-title').first()).toHaveText('5-hour');
   await expect(page.locator('.forecast-card-head-empty .forecast-empty-status').first()).toHaveText('1 missing or stale quota');
 });

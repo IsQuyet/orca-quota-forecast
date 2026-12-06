@@ -1022,7 +1022,13 @@ function renderForecastCard(pool, grouped = false) {
   plot.append(svg, inspector);
   card.append(plot);
 
-  if (pool.excluded) card.append(el('p', `${pool.excluded} omitted (missing or stale quota).`, 'quiet small'));
+  const notes = [];
+  if (pool.staleIncluded) {
+    const oldest = pool.oldestObservedAt != null ? age(pool.oldestObservedAt) : null;
+    notes.push(`${pool.staleIncluded} cached${oldest ? ` (${oldest.toLowerCase()})` : ''}`);
+  }
+  if (pool.excluded) notes.push(`${pool.excluded} omitted (missing or stale quota)`);
+  if (notes.length) card.append(el('p', `${notes.join(' · ')}.`, 'quiet small'));
   return card;
 }
 
@@ -1039,7 +1045,7 @@ function renderForecastPage() {
     return;
   }
 
-  const pools = cyclePools(accounts, selectedProvider);
+  const pools = cyclePools(accounts, selectedProvider, Date.now(), { strictFreshness: false });
   if (!pools.length) {
     page.append(el('div', 'No quota windows available for forecast.', 'empty'));
     content.append(page);
