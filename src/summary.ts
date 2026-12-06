@@ -1,6 +1,6 @@
 import type { Account, Preferences, Snapshot, Window } from './types.ts';
 import { cyclePools, periodLabel, type CyclePool } from './cycle.mjs';
-import { isObservationFresh, selectDisplayWindow, selectWindows } from './quota.mjs';
+import { OBSERVATION_FRESH_MS, isObservationFresh, selectDisplayWindow, selectWindows } from './quota.mjs';
 import { clip, displayAccount, observationAge } from './presentation.mjs';
 
 function status(text: string, tooltip: string, tone: 'warning' | 'neutral') {
@@ -80,7 +80,7 @@ export function displayWindows(account: Account): Window[] {
 }
 
 export function isFresh(snapshot: Snapshot | null, now = Date.now()): boolean {
-  return !!snapshot && snapshot.observedAt !== null && now - snapshot.observedAt <= 120000 && now >= snapshot.observedAt && !snapshot.error && !snapshot.rejected;
+  return !!snapshot && snapshot.observedAt !== null && now - snapshot.observedAt <= OBSERVATION_FRESH_MS && now >= snapshot.observedAt && !snapshot.error && !snapshot.rejected;
 }
 
 export function summary(provider: string, snapshot: Snapshot | null, _preferences: Preferences, _host: string, now = Date.now()) {
@@ -127,6 +127,10 @@ export function summary(provider: string, snapshot: Snapshot | null, _preference
 
   if (pools.length) {
     for (const pool of pools) tooltipParts.push(formatPoolTooltip(pool, now));
+    const oldestAges = pools.map(p => p.oldestObservedAt).filter((at): at is number => at !== null);
+    if (oldestAges.length) {
+      tooltipParts.push(observationAge(Math.min(...oldestAges), now) ?? 'Update time unknown');
+    }
   } else if (chosen && fallbackWindow?.usedPercent != null) {
     const remaining = Math.max(0, Math.min(100, Math.round(100 - fallbackWindow.usedPercent)));
     const countdown = compactCountdown(fallbackWindow.resetAt, now);

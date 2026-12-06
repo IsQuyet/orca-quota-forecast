@@ -14,7 +14,9 @@ export function selectDisplayWindow(account) {
   return windows.find(window => window.model == null) ?? windows[0];
 }
 
+export const OBSERVATION_FRESH_MS = 180_000;
+
 export function isObservationFresh(window, now = Date.now()) {
   const observed = window?.observedAt;
-  return observed != null && now - observed <= 120000 && now >= observed;
+  return observed != null && now - observed < OBSERVATION_FRESH_MS && now >= observed;
 }

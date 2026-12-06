@@ -7,12 +7,9 @@ const CAPACITY = {
   antigravity: new Map([['free', 1], ['plus', 1], ['pro', 1], ['google ai pro', 5], ['google ai ultra', 20], ['ultra', 20]]),
 };
 
-const FORECAST_FRESH_MS = 240_000;
-
-function isForecastFresh(window, now, strict = true) {
+function hasObservation(window, now) {
   const observed = window?.observedAt;
-  if (observed == null || !Number.isFinite(observed) || now < observed) return false;
-  return !strict || now - observed <= FORECAST_FRESH_MS;
+  return observed != null && Number.isFinite(observed) && now >= observed;
 }
 
 function windowMinutes(window) {
@@ -47,11 +44,11 @@ function nextCredentialAvailability(account, now) {
   return deadlines.length ? Math.max(...deadlines) : null;
 }
 
-function exhaustedWeeklyResetAt(account, now, strict = true) {
+function exhaustedWeeklyResetAt(account, now) {
   const weekly = selectWindows(account).find(window =>
     window.model == null
     && (windowMinutes(window) === 10080 || window.id === 'seven_day' || window.id === '7d')
-    && isForecastFresh(window, now, strict)
+    && hasObservation(window, now)
     && Number.isFinite(window.usedPercent)
     && window.usedPercent >= 100
     && Number.isFinite(window.resetAt)
@@ -60,14 +57,13 @@ function exhaustedWeeklyResetAt(account, now, strict = true) {
   return weekly ? weekly.resetAt : null;
 }
 
-export function cyclePools(accounts, provider, now = Date.now(), options = {}) {
-  const strict = options?.strictFreshness !== false;
+export function cyclePools(accounts, provider, now = Date.now()) {
   const grouped = new Map();
   for (const account of accounts) {
     if (account.provider !== provider || account.disabled === true) continue;
     const plan = account.rich?.plan ?? account.plan;
     const weight = subscriptionWeight(provider, plan) ?? 1;
-    const weeklyBlockedUntil = exhaustedWeeklyResetAt(account, now, strict);
+    const weeklyBlockedUntil = exhaustedWeeklyResetAt(account, now);
     for (const rawWindow of selectWindows(account)) {
       const period = windowMinutes(rawWindow);
       if (period === null || rawWindow.model != null) continue;
@@ -95,14 +91,14 @@ export function cyclePools(accounts, provider, now = Date.now(), options = {}) {
   }
   return [...grouped.values()]
     .sort((a, b) => (b.group ?? '').localeCompare(a.group ?? '') || a.period - b.period)
-    .map(pool => projectPool(pool, now, strict));
+    .map(pool => projectPool(pool, now));
 }
 
-function projectPool(pool, now, strict = true) {
-  const valid = pool.members.filter(({ window }) => Number.isFinite(window.usedPercent) && window.usedPercent >= 0 && window.usedPercent <= 100 && isForecastFresh(window, now, strict));
+function projectPool(pool, now) {
+  const valid = pool.members.filter(({ window }) => Number.isFinite(window.usedPercent) && window.usedPercent >= 0 && window.usedPercent <= 100 && hasObservation(window, now));
   const validSet = new Set(valid);
   const excludedMembers = pool.members.filter(member => !validSet.has(member));
-  const staleMembers = valid.filter(({ window }) => now - window.observedAt > FORECAST_FRESH_MS);
+  const staleMembers = valid.filter(({ window }) => !isObservationFresh(window, now));
   const staleKeys = [...new Set([...excludedMembers, ...staleMembers].map(member => member.account.key))];
   const memberKeys = [...new Set(pool.members.map(member => member.account.key))];
   const oldestObservedAt = staleMembers.length ? Math.min(...staleMembers.map(m => m.window.observedAt)) : null;

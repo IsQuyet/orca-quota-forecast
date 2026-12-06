@@ -1,5 +1,5 @@
 import { providerMark } from './provider-marks.mjs';
-import { selectWindows } from './quota.mjs';
+import { OBSERVATION_FRESH_MS, selectWindows } from './quota.mjs';
 import { accountLabel, credentialLabel, humanDate, observationAge as age, windowLabel } from './presentation.mjs';
 import { cyclePools, periodLabel, subscriptionLabel } from './cycle.mjs';
 
@@ -143,7 +143,7 @@ function resetDetail(at) {
 function fresh() {
   const snapshot = view?.snapshot;
   return !!snapshot && !snapshot.error && !snapshot.rejected && Number.isFinite(snapshot.observedAt)
-    && Date.now() >= snapshot.observedAt && Date.now() - snapshot.observedAt <= 120000;
+    && Date.now() >= snapshot.observedAt && Date.now() - snapshot.observedAt <= OBSERVATION_FRESH_MS;
 }
 
 function checkingAccounts() {
@@ -1074,7 +1074,7 @@ function renderForecastPage() {
     return;
   }
 
-  const pools = cyclePools(accounts, selectedProvider, Date.now(), { strictFreshness: false });
+  const pools = cyclePools(accounts, selectedProvider);
   if (!pools.length) {
     page.append(el('div', 'No quota windows available for forecast.', 'empty'));
     content.append(page);
@@ -1468,7 +1468,7 @@ function renderConnectionsPage() {
 function render(fromBackground = false) {
   clearTimeout(freshnessTimer);
   if (view?.selectedHost) {
-    const freshnessDeadline = fresh() ? view.snapshot.observedAt + 120001 - Date.now() : 30000;
+    const freshnessDeadline = fresh() ? view.snapshot.observedAt + OBSERVATION_FRESH_MS + 1 - Date.now() : 30000;
     freshnessTimer = setTimeout(() => render(true), Math.max(1, Math.min(30000, freshnessDeadline)));
   }
 

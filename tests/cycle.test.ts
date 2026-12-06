@@ -52,13 +52,18 @@ test('cooldown recovery affects only its own cycle while that cycle is still cur
   assert.deepEqual(week.events, [], 'the weekly reset occurs while its credential is still cooling down');
 });
 
-test('stale quota observations do not produce a future capacity forecast', () => {
+test('missing quota observations are excluded while older observed windows stay charted and flagged for refresh', () => {
   const now = Date.now();
-  const stale = account('stale', 'Max 20x', [window(10080, 20, now + 3 * 86400_000)]);
-  stale.windows[0]!.observedAt = now - 300_000;
+  const stale = account('stale', 'Max 20x', [window(10080, 20, now + 3 * 86400_000, now - 300_000)]);
   const [pool] = cyclePools([stale], 'claude', now);
-  assert.equal(pool!.points.length, 0);
-  assert.equal(pool!.excluded, 1);
+  assert.equal(pool!.points.length, 3);
+  assert.equal(pool!.staleIncluded, 1);
+  assert.deepEqual(pool!.staleKeys, ['stale']);
+
+  const missing = account('missing', 'Max 20x', [{ label: 'Weekly', minutes: 10080, usedPercent: null, observedAt: null, resetAt: null }]);
+  const [emptyPool] = cyclePools([missing], 'claude', now);
+  assert.equal(emptyPool!.points.length, 0);
+  assert.equal(emptyPool!.excluded, 1);
 });
 
 test('period labels describe only the quota window duration', () => {
@@ -234,7 +239,7 @@ test('Antigravity model groups produce independent cycle pools per (group, perio
   assert.equal(Math.round(gemini5h.points[0]!.value), 99);
 });
 
-test('non-strict forecast includes all observed accounts uniformly while excluding missing quota entries', () => {
+test('unified cyclePools includes all observed accounts uniformly while excluding missing quota entries', () => {
   const now = Date.now();
   const olderObserved = account('older-observed', 'Pro', [
     { id: 'gemini-10080', group: 'Gemini Models', label: 'Weekly', minutes: 10080, usedPercent: 54, resetAt: now + 2 * 86400_000, observedAt: now - 13 * 3600_000 },
@@ -244,11 +249,7 @@ test('non-strict forecast includes all observed accounts uniformly while excludi
     { id: 'gemini-300', group: 'Gemini Models', label: '5 hours', minutes: 300, usedPercent: null, resetAt: null, observedAt: null },
   ], { provider: 'antigravity' });
 
-  const strictPools = cyclePools([olderObserved], 'antigravity', now);
-  assert.equal(strictPools[0]!.points.length, 0);
-  assert.equal(strictPools[1]!.points.length, 0);
-
-  const forecastPools = cyclePools([olderObserved, missingQuota], 'antigravity', now, { strictFreshness: false });
+  const forecastPools = cyclePools([olderObserved, missingQuota], 'antigravity', now);
   const fiveHour = forecastPools.find(p => p.period === 300)!;
   const weekly = forecastPools.find(p => p.period === 10080)!;
   assert.equal(Math.round(fiveHour.points[0]!.value), 100);

@@ -173,7 +173,7 @@ test('stale counts are unknown and cycle pools aggregate across subscriptions', 
   assert.equal(live.tooltip, 'Codex 1/2 available · 5-hour: 3% left (+2% in 1h4m) · Weekly: 90% left · resets in 3d');
   assert.doesNotMatch(live.tooltip, /@example\.test/);
 
-  snapshot.observedAt = now - 120001;
+  snapshot.observedAt = now - 180001;
   assert.equal(isFresh(snapshot, now), false);
   assert.equal(summary('codex', snapshot, prefs, 'Local', now).text, 'Codex —/— · Stale');
   assert.match(summary('codex', snapshot, prefs, 'Local', now).tooltip, /^Codex —\/— · Account availability is out of date\./);
@@ -199,7 +199,7 @@ test('Remote Claude status fits Orca tooltip limits with long host and error met
     const status = summary('claude', snapshot, { mode: 'detailed' }, 'Remote', now);
     assert.ok(status.text.length <= 64);
     assert.ok(status.tooltip.length <= 256, `Orca rejects tooltip length ${status.tooltip.length}`);
-    assert.equal(status.tooltip, 'Claude 0/5 available · 0% left · resets in 1h · Updated 1d ago');
+    assert.equal(status.tooltip, 'Claude 0/5 available · 5-hour: 0% left (+100% in 1h) · Weekly: 1% left (+99% in 4d14h) · Updated 1d ago');
     snapshot.accounts[0]!.name = '🦊'.repeat(512);
     const long = summary('claude', snapshot, { mode: 'detailed' }, 'H'.repeat(100), now);
     assert.ok(long.tooltip.length <= 256);
@@ -294,7 +294,7 @@ test('weighted Claude cycle pool aggregates available and quota-blocked accounts
     assert.equal(value.text, 'Claude · 16% 7d · 3d');
     assert.match(value.tooltip, /^Claude 1\/5 available · Weekly: 16% left/);
     assert.doesNotMatch(value.tooltip, /@example\.test/);
-    snapshot.observedAt = now - 120001;
+    snapshot.observedAt = now - 180001;
     assert.equal(summary('claude', snapshot, preferences, 'Private host', now).text, 'Claude —/— · Stale');
   } finally { controller.dispose(); }
 });

@@ -37,5 +37,5 @@ export interface CyclePool {
 }
 export function subscriptionWeight(provider: string, plan: string | null | undefined): number | null;
 export function subscriptionLabel(account: Account): string;
-export function cyclePools(accounts: Account[], provider: string, now?: number, options?: { strictFreshness?: boolean }): CyclePool[];
+export function cyclePools(accounts: Account[], provider: string, now?: number): CyclePool[];
 export function periodLabel(minutes: number): string;
