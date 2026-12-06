@@ -108,6 +108,8 @@ export default async function activate(orca: OrcaWorkerApi) {
   const IDLE_POLL_MS = 180000;
   let lastPanelActivityAt = 0;
   let lastBackgroundPollAt = Date.now();
+  let pendingProvider: 'codex' | 'claude' | null = null;
+  let pendingProviderAt = 0;
   const unsubscribe = controller.onChange(update);
   const handle = (name: string, action: (input: JsonValue | undefined, context: PanelRequestContext) => unknown) => {
     orca.panels.handle(name, async (input, context) => {
@@ -122,7 +124,9 @@ export default async function activate(orca: OrcaWorkerApi) {
       lastBackgroundPollAt = now;
       void controller.refresh(false, true);
     }
-    return view;
+    const targetProvider = pendingProvider && now - pendingProviderAt <= 15000 ? pendingProvider : null;
+    pendingProvider = null;
+    return targetProvider ? { ...view, targetProvider } : view;
   });
   handle('usage.selectHost', input => controller.select(params(input).id));
   handle('usage.refresh', () => controller.refresh(true));
@@ -206,11 +210,22 @@ export default async function activate(orca: OrcaWorkerApi) {
     controller.replaceProfiles(next);
     return controller.view();
   });
-  orca.commands.register('usage.open', () => openUsagePanel(
-    message => orca.log(message),
-    cliPathOverride,
-    notify,
-  ));
+  const openForProvider = async (provider?: 'codex' | 'claude') => {
+    if (provider) {
+      pendingProvider = provider;
+      pendingProviderAt = Date.now();
+      orca.panels.post('usage.provider', { provider });
+    }
+    try {
+      return await openUsagePanel(message => orca.log(message), cliPathOverride, notify);
+    } catch (error) {
+      pendingProvider = null;
+      throw error;
+    }
+  };
+  orca.commands.register('usage.open', () => openForProvider());
+  orca.commands.register('usage.openCodex', () => openForProvider('codex'));
+  orca.commands.register('usage.openClaude', () => openForProvider('claude'));
   const settingsUnsubscribe = orca.settings.onDidChange(async ({ key }) => {
     if (key === 'orcaPath') {
       const value = await orca.settings.get('orcaPath');

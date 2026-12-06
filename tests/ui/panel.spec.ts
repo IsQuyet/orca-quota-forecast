@@ -408,3 +408,18 @@ test('pace marker moves right-to-left with remaining time, account cards omit st
   await page.locator('#subnav .plan-pill', { hasText: 'All' }).click();
   await expect(page.locator('.account')).toHaveCount(2);
 });
+
+test('targetProvider and usage.provider messages open the clicked status bar provider tab', async ({ page }) => {
+  await fixture(page);
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state');
+    host.push({ ...state, targetProvider: 'claude' });
+  });
+  await expect(page.getByRole('tab', { name: /Claude credentials/i })).toHaveAttribute('aria-selected', 'true');
+
+  await page.evaluate(() => {
+    const host = window as any;
+    host.emit('usage.provider', { provider: 'codex' });
+  });
+  await expect(page.getByRole('tab', { name: /Codex credentials/i })).toHaveAttribute('aria-selected', 'true');
+});

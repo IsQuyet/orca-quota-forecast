@@ -216,6 +216,15 @@ function target(account) {
   return { profileId: view.snapshot.profileId, revision: view.snapshot.revision, snapshotId: view.snapshot.snapshotId, key: account.key };
 }
 
+function applyTargetProvider(provider) {
+  if (provider !== 'codex' && provider !== 'claude') return;
+  selectedProvider = provider;
+  userSelectedProvider = true;
+  selectedPlan = null;
+  detailKey = null;
+  if (pageMode === 'detail' || pageMode === 'connections') pageMode = returnTab === 'forecast' ? 'forecast' : 'accounts';
+}
+
 function adopt(next) {
   if (!next || !Array.isArray(next.profiles)) return;
   if (view && next.version < view.version) return;
@@ -227,6 +236,7 @@ function adopt(next) {
   }
   view = next;
   initialLoading = false;
+  if (next.targetProvider) applyTargetProvider(next.targetProvider);
   for (const [key, item] of localMutationErrors) {
     const match = view.snapshot?.accounts.find(a => a.key === key);
     if (!match || match.identity?.name !== item.identity.name || match.identity?.authIndex !== item.identity.authIndex) {
@@ -1374,6 +1384,12 @@ render();
 window.orca.plugin.on('usage.changed', next => {
   if (Array.isArray(next?.profiles)) adopt(next);
   else void request('usage.state');
+});
+window.orca.plugin.on('usage.provider', payload => {
+  if (payload?.provider === 'codex' || payload?.provider === 'claude') {
+    applyTargetProvider(payload.provider);
+    render(true);
+  }
 });
 await request('usage.state');
 initialLoading = false;

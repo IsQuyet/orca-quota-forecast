@@ -293,3 +293,21 @@ test('worker sends debounced desktop notifications on host errors and pool quota
     await worker.deactivate();
   }
 });
+
+test('usage.openClaude and usage.openCodex deliver targetProvider to new and open panels', async t => {
+  await withOpenCommand(t, {
+    stdout: JSON.stringify({ ok: true, result: { kind: 'panel', pluginKey: 'local.cliproxy-usage', panelId: 'usage' } }),
+  }, async worker => {
+    await worker.command('usage.openClaude');
+    assert.deepEqual(worker.posts.filter(p => p.event === 'usage.provider').at(-1), { event: 'usage.provider', payload: { provider: 'claude' } });
+    const firstState = await worker.request('usage.state') as View & { targetProvider?: string };
+    assert.equal(firstState.targetProvider, 'claude');
+    const secondState = await worker.request('usage.state') as View & { targetProvider?: string };
+    assert.equal(secondState.targetProvider, undefined);
+
+    await worker.command('usage.openCodex');
+    assert.deepEqual(worker.posts.filter(p => p.event === 'usage.provider').at(-1), { event: 'usage.provider', payload: { provider: 'codex' } });
+    const codexState = await worker.request('usage.state') as View & { targetProvider?: string };
+    assert.equal(codexState.targetProvider, 'codex');
+  });
+});

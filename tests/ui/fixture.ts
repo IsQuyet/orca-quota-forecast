@@ -17,7 +17,10 @@ export async function fixture(page: Page, theme = 'dark') {
       selectedHost: 'local', snapshot: { profileId: 'local', revision: 'rev-local', snapshotId: 'snapshot', accounts, observedAt: now, error: null as string | null, rejected: false, fresh: true, pending: 0 },
       preferences: { mode: 'compact', selected: {} as Record<string, string> }, unresolved: [],
     };
-    const subscribers: ((view: unknown) => void)[] = [];
+    const listeners = new Map<string, ((payload: unknown) => void)[]>();
+    const emit = (name: string, payload: unknown) => {
+      for (const callback of listeners.get(name) ?? []) callback(strict(payload));
+    };
     const strict = (value: any): any => {
       if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
       if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -29,7 +32,11 @@ export async function fixture(page: Page, theme = 'dark') {
     host.toggleOutcome = 'confirmed';
     host.togglePending = false;
     host.orca = { plugin: {
-      on: (_name: string, callback: (view: unknown) => void) => { subscribers.push(callback); },
+      on: (name: string, callback: (payload: unknown) => void) => {
+        const list = listeners.get(name) ?? [];
+        list.push(callback);
+        listeners.set(name, list);
+      },
       request: async (name: string, input: any = null) => {
         strict(input);
         host.requests.push({ name, input });
@@ -78,8 +85,9 @@ export async function fixture(page: Page, theme = 'dark') {
         return strict(view);
       },
     } };
-    host.patchAccount = (key: string, patch: any) => { Object.assign(view.snapshot.accounts.find((a: any) => a.key === key)!, patch); view.version++; for (const callback of subscribers) callback(strict(view)); };
-    host.push = (patch: any) => { view = { ...view, ...patch, version: view.version + 1 }; for (const callback of subscribers) callback(strict(view)); };
+    host.emit = emit;
+    host.patchAccount = (key: string, patch: any) => { Object.assign(view.snapshot.accounts.find((a: any) => a.key === key)!, patch); view.version++; emit('usage.changed', view); };
+    host.push = (patch: any) => { view = { ...view, ...patch, version: view.version + 1 }; emit('usage.changed', view); };
     document.addEventListener('DOMContentLoaded', () => {
       document.documentElement.className = theme;
       const tokens = theme === 'light' ? {

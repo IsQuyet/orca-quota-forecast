@@ -39,18 +39,26 @@
       {
         "id": "usage.open",
         "title": "CLIProxy: Open Usage"
+      },
+      {
+        "id": "usage.openCodex",
+        "title": "CLIProxy: Open Codex Usage"
+      },
+      {
+        "id": "usage.openClaude",
+        "title": "CLIProxy: Open Claude Usage"
       }
     ],
     "statusBarItems": [
       {
         "id": "codex",
         "text": "Codex \u2014",
-        "command": "usage.open"
+        "command": "usage.openCodex"
       },
       {
         "id": "claude",
         "text": "Claude \u2014",
-        "command": "usage.open"
+        "command": "usage.openClaude"
       }
     ],
     "settings": [
