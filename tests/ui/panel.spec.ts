@@ -193,7 +193,7 @@ test('host switcher popover switches hosts and opens Connections management', as
   await expect(page.locator('.connections-page')).toBeVisible();
 });
 
-test('Connections subpage supports creating, failing cleanly, and removing Direct profiles', async ({ page }) => {
+test('Connections subpage separates Test, Save, and Remove in clear action hierarchy', async ({ page }) => {
   await fixture(page);
   await page.getByRole('button', { name: 'Switch host', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Manage Connections…' }).click();
@@ -202,17 +202,23 @@ test('Connections subpage supports creating, failing cleanly, and removing Direc
   await page.getByLabel('URL').fill('https://cpa.example.test');
   await page.getByLabel('API Key').fill('retained-key');
   await page.evaluate(() => { (window as any).failDirectConfig = true; });
-  await page.getByRole('button', { name: 'Save & Test', exact: true }).click();
+  await page.getByRole('button', { name: 'Test', exact: true }).click();
   await expect(page.locator('.connections-page')).toContainText('Connection test failed');
   await expect(page.getByLabel('Name')).toHaveValue('My CPA');
   await expect(page.getByLabel('API Key')).toHaveValue('retained-key');
+  // Test alone does not save the profile.
+  await expect.poll(() => page.evaluate(() => (window as any).requests.some((r: any) => r.name === 'usage.configureDirect'))).toBe(false);
 
   await page.evaluate(() => { (window as any).failDirectConfig = false; });
-  await page.getByRole('button', { name: 'Save & Test', exact: true }).click();
+  await page.getByRole('button', { name: 'Test', exact: true }).click();
+  await expect(page.locator('.connections-page')).toContainText('Connected (2 credentials).');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.connections-page')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Switch host', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Manage Connections…' }).click();
+  const actionButtons = await page.locator('.connection-form button').allTextContents();
+  expect(actionButtons).toEqual(['Test', 'Save', 'Remove']);
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await page.getByRole('button', { name: 'Tap again to remove', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as any).requests.some((r: any) => r.name === 'usage.deleteDirect'))).toBe(true);

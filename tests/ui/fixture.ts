@@ -33,13 +33,17 @@ export async function fixture(page: Page, theme = 'dark') {
       request: async (name: string, input: any = null) => {
         strict(input);
         host.requests.push({ name, input });
+        if (name === 'usage.testDirect') {
+          if (host.failDirectConfig) return strict({ connected: false, message: 'Connection test failed' });
+          return strict({ connected: true, accountCount: 2, message: 'Connected (2 credentials).' });
+        }
         if (name === 'usage.configureDirect') {
-          if (host.failDirectConfig) throw new Error('Connection test failed');
+          if (host.failDirectConfig && input?.saveOnly !== true) throw new Error('Connection test failed');
           const id = input.id || '123e4567-e89b-12d3-a456-426614174000';
           const baseUrl = input.baseUrl || 'http://127.0.0.1:8317';
           const label = input.label || `CPA ${new URL(baseUrl).host}`;
           view.profiles = [...view.profiles.filter((profile: any) => profile.id !== id), { id, label, revision: `rev-${id}`, transport: 'direct', baseUrl }];
-          return strict({ saved: true, connected: true, id, label, accountCount: 2, message: 'CPA connection succeeded.' });
+          return strict({ saved: true, ...(input?.saveOnly === true ? {} : { connected: true, accountCount: 2 }), id, label, message: input?.saveOnly === true ? 'Connection saved.' : 'CPA connection succeeded.' });
         }
         if (name === 'usage.deleteDirect') {
           view.profiles = view.profiles.filter((profile: any) => profile.id !== input.id);

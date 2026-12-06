@@ -1137,20 +1137,49 @@ function renderConnectionsPage() {
     form.append(el('p', directNotice.text, cls));
   }
 
+  const draftPayload = () => ({ id: draft.id, label: String(labelInput.value), baseUrl: String(urlInput.value), apiKey: String(keyInput.value) });
+  const syncDraft = input => {
+    draft.label = input.label; draft.baseUrl = input.baseUrl; draft.apiKey = input.apiKey;
+  };
+
   const actions = el('div', undefined, 'connection-actions');
-  const save = button('Save & Test', () => {}, { className: 'btn-primary' });
+  let removeBtn = null;
+  const testBtn = button('Test', async () => {
+    if (!form.reportValidity()) return;
+    const input = draftPayload();
+    syncDraft(input);
+    confirmDeleteId = null;
+    testBtn.disabled = true; save.disabled = true; if (removeBtn) removeBtn.disabled = true;
+    directNotice = { tone: 'info', text: 'Testing connection…' };
+    render();
+    try {
+      const result = await window.orca.plugin.request('usage.testDirect', input, { timeoutMs: 25000 });
+      if (!result || typeof result !== 'object') throw new Error('Unexpected response.');
+      directNotice = {
+        tone: result.connected === true ? 'success' : 'error',
+        text: typeof result.message === 'string' ? result.message : result.connected === true ? 'Connection succeeded.' : 'Connection failed.',
+      };
+    } catch (error) {
+      directNotice = { tone: 'error', text: typeof error?.message === 'string' ? error.message : 'Connection test failed.' };
+    } finally {
+      render();
+    }
+  }, { className: 'btn-secondary' });
+  const save = button('Save', () => {}, { className: 'btn-primary' });
   save.type = 'submit';
-  actions.append(save);
+  actions.append(testBtn, save);
+  form.append(actions);
 
   if (editingExisting) {
+    const dangerZone = el('div', undefined, 'connection-danger-zone');
     const confirming = confirmDeleteId === draft.id;
-    const remove = button(confirming ? 'Tap again to remove' : 'Remove', async () => {
+    removeBtn = button(confirming ? 'Tap again to remove' : 'Remove', async () => {
       if (!confirming) {
         confirmDeleteId = draft.id;
         render();
         return;
       }
-      remove.disabled = true;
+      removeBtn.disabled = true; testBtn.disabled = true; save.disabled = true;
       try {
         const next = await window.orca.plugin.request('usage.deleteDirect', { id: draft.id }, { timeoutMs: 25000 });
         directDraft = null;
@@ -1162,41 +1191,38 @@ function renderConnectionsPage() {
         render();
       }
     }, { className: 'btn-danger' });
-    actions.append(remove);
+    dangerZone.append(removeBtn);
+    form.append(dangerZone);
   }
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
-    const input = { id: draft.id, label: String(labelInput.value), baseUrl: String(urlInput.value), apiKey: String(keyInput.value) };
-    draft.label = input.label; draft.baseUrl = input.baseUrl; draft.apiKey = input.apiKey;
-    save.disabled = true;
-    directNotice = { tone: 'info', text: 'Testing connection…' };
+    const input = { ...draftPayload(), saveOnly: true };
+    syncDraft(input);
+    confirmDeleteId = null;
+    save.disabled = true; testBtn.disabled = true; if (removeBtn) removeBtn.disabled = true;
+    directNotice = { tone: 'info', text: 'Saving connection…' };
     render();
     try {
       const result = await window.orca.plugin.request('usage.configureDirect', input, { timeoutMs: 25000 });
       if (!result || typeof result !== 'object') throw new Error('Unexpected response.');
       directNotice = {
-        tone: result.connected === true ? 'success' : 'error',
-        text: typeof result.message === 'string' ? result.message : 'Saved.',
+        tone: 'success',
+        text: typeof result.message === 'string' ? result.message : 'Connection saved.',
       };
-      if (typeof result.id === 'string') draft.id = result.id;
-      if (typeof result.label === 'string') draft.label = result.label;
+      const id = typeof result.id === 'string' ? result.id : draft.id;
       await request('usage.state');
-      if (result.connected === true) {
-        const id = draft.id;
-        directDraft = null;
-        pageMode = returnTab;
-        await request('usage.selectHost', { id });
-      }
+      directDraft = null;
+      pageMode = returnTab;
+      await request('usage.selectHost', { id });
     } catch (error) {
-      directNotice = { tone: 'error', text: typeof error?.message === 'string' ? error.message : 'Connection failed.' };
+      directNotice = { tone: 'error', text: typeof error?.message === 'string' ? error.message : 'Could not save connection.' };
     } finally {
       render();
     }
   });
 
-  form.append(actions);
   card.append(form);
   page.append(card);
   content.append(page);

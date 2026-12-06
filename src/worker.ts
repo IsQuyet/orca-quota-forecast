@@ -101,7 +101,7 @@ export default async function activate(orca: OrcaWorkerApi) {
   handle('usage.mode', input => controller.setMode(params(input).mode));
   handle('usage.retryAuthentication', input => controller.retryAuthentication(params(input).revision));
   handle('usage.reconcile', input => controller.reconcile(params(input).revision));
-  handle('usage.configureDirect', async (input, { signal }) => {
+  const resolveDirectDraft = async (input: unknown) => {
     const value = params(input);
     const suppliedId = value.id;
     if (suppliedId !== undefined && suppliedId !== null && typeof suppliedId !== 'string') throw new Error('Connection profile is invalid.');
@@ -112,26 +112,44 @@ export default async function activate(orca: OrcaWorkerApi) {
     const rawProfiles = await orca.settings.get('profiles');
     if (typeof rawProfiles !== 'string') throw new Error('Connection profiles could not be loaded.');
     const current = parseProfiles(rawProfiles);
-    const serialized = serializeProfiles([...current.filter(profile => profile.id !== id), { id, label, transport: 'direct', baseUrl, revision: '' }]);
-    const next = parseProfiles(serialized);
+    const next = parseProfiles(serializeProfiles([...current.filter(profile => profile.id !== id), { id, label, transport: 'direct', baseUrl, revision: '' }]));
     const profile = next.find(entry => entry.id === id);
     if (!profile || profile.transport !== 'direct') throw new Error('Direct connection profile is invalid.');
-    const protection = await orca.host.call('secrets.protection', {});
-    if (protection.status !== 'os-keyring') throw new Error(directErrorMessage(new DirectFailure('secret-protection')));
-    const slot = directSecretKey(profile);
     let key: string | null = typeof value.apiKey === 'string' ? value.apiKey.trim() : null;
     if (key && (key.length > 8192 || /[\x00-\x1f\x7f]/.test(key))) throw new Error('Management API key is invalid.');
-    if (key) await orca.secrets.set(slot, key);
-    else key = await orca.secrets.get(slot);
+    return { value, id, label, baseUrl, next, profile, slot: directSecretKey(profile), key };
+  };
+  handle('usage.testDirect', async (input, { signal }) => {
+    const draft = await resolveDirectDraft(input);
+    const key = draft.key || await orca.secrets.get(draft.slot);
     if (!key) throw new Error(directErrorMessage(new DirectFailure('missing-key')));
-    await orca.settings.set('profiles', serializeProfiles(next));
-    controller.replaceProfiles(next);
     try {
-      const result = await testDirectConnection(profile.baseUrl, key, signal);
-      return { saved: true, connected: true, id, label, accountCount: result.accountCount, message: 'CPA connection succeeded.' };
+      const result = await testDirectConnection(draft.profile.baseUrl, key, signal);
+      return { connected: true, accountCount: result.accountCount, message: `Connected (${result.accountCount} credentials).` };
     } catch (caught) {
       const message = caught instanceof DirectFailure ? directErrorMessage(caught) : 'CPA connection test failed.';
-      return { saved: true, connected: false, id, label, message };
+      return { connected: false, message };
+    }
+  });
+  handle('usage.configureDirect', async (input, { signal }) => {
+    const draft = await resolveDirectDraft(input);
+    const protection = await orca.host.call('secrets.protection', {});
+    if (protection.status !== 'os-keyring') throw new Error(directErrorMessage(new DirectFailure('secret-protection')));
+    let key = draft.key;
+    if (key) await orca.secrets.set(draft.slot, key);
+    else key = await orca.secrets.get(draft.slot);
+    if (!key) throw new Error(directErrorMessage(new DirectFailure('missing-key')));
+    await orca.settings.set('profiles', serializeProfiles(draft.next));
+    controller.replaceProfiles(draft.next);
+    if (draft.value.saveOnly === true) {
+      return { saved: true, id: draft.id, label: draft.label, message: 'Connection saved.' };
+    }
+    try {
+      const result = await testDirectConnection(draft.profile.baseUrl, key, signal);
+      return { saved: true, connected: true, id: draft.id, label: draft.label, accountCount: result.accountCount, message: 'CPA connection succeeded.' };
+    } catch (caught) {
+      const message = caught instanceof DirectFailure ? directErrorMessage(caught) : 'CPA connection test failed.';
+      return { saved: true, connected: false, id: draft.id, label: draft.label, message };
     }
   });
   handle('usage.deleteDirect', async input => {

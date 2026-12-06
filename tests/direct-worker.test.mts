@@ -64,3 +64,29 @@ test('unavailable secret protection fails closed before saving a CPA profile', a
     assert.deepEqual(profiles.map(profile => profile.id), ['existing']);
   }, 'unavailable');
 });
+
+test('usage.testDirect verifies connection without saving and saveOnly persists without testing', async t => {
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    calls.push(String(input));
+    return fixtureResponse();
+  });
+  await withWorker(async (worker, host) => {
+    const tested = await worker.request('usage.testDirect', {
+      id: 'unsaved-id', label: 'Temp', baseUrl: 'https://test.example.test', apiKey: 'temp-key',
+    }) as { connected: boolean; accountCount: number };
+    assert.equal(tested.connected, true);
+    assert.equal(tested.accountCount, 1);
+    assert.equal(calls.length, 1);
+    const profilesAfterTest = JSON.parse(String(host.data().settings.profiles)) as { id: string }[];
+    assert.equal(profilesAfterTest.some(p => p.id === 'unsaved-id'), false);
+
+    const saved = await worker.request('usage.configureDirect', {
+      id: 'saved-only', label: 'Saved Only', baseUrl: 'https://saved.example.test', apiKey: 'saved-key', saveOnly: true,
+    }) as { saved: boolean; id: string };
+    assert.equal(saved.saved, true);
+    assert.equal(calls.length, 1);
+    const profilesAfterSave = JSON.parse(String(host.data().settings.profiles)) as { id: string }[];
+    assert.equal(profilesAfterSave.some(p => p.id === 'saved-only'), true);
+  });
+});
