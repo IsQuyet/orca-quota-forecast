@@ -131,3 +131,53 @@ test('non-disabled status-limited credentials resume capacity at cycle reset', (
   assert.equal(Math.round(fiveHour!.points[0]!.value), 0);
   assert.equal(Math.round(fiveHour!.points.at(-1)!.value), 100);
 });
+
+test('single-period exhaustion on one credential does not zero out another period with remaining quota', () => {
+  const now = Date.now();
+  // Account A: 5h exhausted (available: false), Weekly still has 60% left
+  const fiveHourExhausted = account('a-5h', 'Team', [
+    window(300, 100, now + 90 * 60_000, now),
+    window(10080, 40, now + 3 * 86400_000, now),
+  ], { provider: 'codex', available: false, quotaBlocked: true });
+  // Account B: 5h has 70% left, Weekly exhausted (available: false + blockedByWeekly)
+  const weeklyExhausted = account('b-7d', 'Team', [
+    window(300, 30, now + 60 * 60_000, now),
+    window(10080, 100, now + 120 * 60_000, now),
+  ], { provider: 'codex', available: false, quotaBlocked: true });
+
+  const pools = cyclePools([fiveHourExhausted, weeklyExhausted], 'codex', now);
+  const fiveHour = pools.find(p => p.period === 300)!;
+  const weekly = pools.find(p => p.period === 10080)!;
+  assert.equal(Math.round(fiveHour.points[0]!.value), 0);
+  assert.equal(Math.round(fiveHour.points.at(-1)!.value), 100);
+  assert.equal(Math.round(weekly.points[0]!.value), 30, 'weekly pool must preserve Account A 60% / 2 = 30%');
+  assert.equal(Math.round(weekly.points.at(-1)!.value), 100);
+});
+
+test('cooldown lift restores credential capacity even when reset occurs before cooldown expiry or without resetAt', () => {
+  const now = Date.now();
+  const resetBeforeCooldown = account('r-before-c', 'Pro', [
+    window(10080, 100, now + 2 * 86400_000, now),
+  ], { available: false, cooldowns: [{ scope: 'credential', model: null, reason: 'cooldown', retryAt: now + 4 * 86400_000, httpStatus: 429 }] });
+  const cooldownWithoutReset = { ...window(10080, 20, now, now), resetAt: null };
+  const noReset = account('no-reset', 'Pro', [cooldownWithoutReset], {
+    available: false, cooldowns: [{ scope: 'credential', model: null, reason: 'cooldown', retryAt: now + 3 * 86400_000, httpStatus: 429 }],
+  });
+
+  const [weekly] = cyclePools([resetBeforeCooldown, noReset], 'claude', now);
+  assert.equal(Math.round(weekly!.points[0]!.value), 0);
+  assert.deepEqual(weekly!.events.map(e => `${e.account}:${e.kind}`), ['no-reset@example.test:cooldown', 'r-before-c@example.test:cooldown']);
+  assert.equal(Math.round(weekly!.points.at(-1)!.value), 90);
+});
+
+test('weekly exhaustion still locks 5-hour window to zero when 5-hour resetAt is missing', () => {
+  const now = Date.now();
+  const blockedNoReset = account('blocked-no-reset', 'Pro', [
+    { label: '5 hours', minutes: 300, usedPercent: 20, resetAt: null, observedAt: now },
+    window(10080, 100, now + 2 * 60 * 60_000, now),
+  ], { available: false, quotaBlocked: true });
+  const [fiveHour] = cyclePools([blockedNoReset], 'claude', now);
+  assert.equal(Math.round(fiveHour!.points[0]!.value), 0);
+  assert.equal(fiveHour!.events[0]!.kind, 'cooldown');
+  assert.equal(Math.round(fiveHour!.points.at(-1)!.value), 80);
+});

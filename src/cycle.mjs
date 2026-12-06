@@ -70,11 +70,15 @@ export function cyclePools(accounts, provider, now = Date.now()) {
       if (period === null || rawWindow.model != null) continue;
       let window = rawWindow.minutes === period ? rawWindow : { ...rawWindow, minutes: period };
       let blockedByWeekly = null;
-      if (period === 300 && weeklyBlockedUntil !== null && Number.isFinite(rawWindow.resetAt) && rawWindow.resetAt > now) {
-        if (rawWindow.resetAt <= weeklyBlockedUntil) {
-          window = { ...window, usedPercent: 100, resetAt: weeklyBlockedUntil };
-        } else if ((rawWindow.usedPercent ?? 0) >= 100) {
-          window = { ...window, usedPercent: 100 };
+      if (period === 300 && weeklyBlockedUntil !== null) {
+        if (Number.isFinite(rawWindow.resetAt) && rawWindow.resetAt > now) {
+          if (rawWindow.resetAt <= weeklyBlockedUntil) {
+            window = { ...window, usedPercent: 100, resetAt: weeklyBlockedUntil };
+          } else if ((rawWindow.usedPercent ?? 0) >= 100) {
+            window = { ...window, usedPercent: 100 };
+          } else {
+            blockedByWeekly = weeklyBlockedUntil;
+          }
         } else {
           blockedByWeekly = weeklyBlockedUntil;
         }
@@ -95,13 +99,15 @@ function projectPool(pool, now) {
 
   const ordered = [...valid].sort((a, b) => credentialLabel(a.account).localeCompare(credentialLabel(b.account)) || a.account.key.localeCompare(b.account.key));
   const state = new Map(ordered.map(member => {
+    const canResume = !member.account.disabled && !member.account.requiresSignIn && !member.account.unavailable;
     const cooldownUntil = nextCredentialAvailability(member.account, now);
     const unavailableUntil = cooldownUntil !== null && member.blockedByWeekly !== null
       ? Math.max(cooldownUntil, member.blockedByWeekly)
       : cooldownUntil ?? member.blockedByWeekly;
     return [member, {
       remaining: 1 - member.window.usedPercent / 100,
-      active: member.account.available === true && member.blockedByWeekly === null,
+      // Single-period exhaustion must not zero out other periods with remaining quota.
+      active: canResume && unavailableUntil === null,
       unavailableUntil,
       resetAt: member.window.resetAt,
     }];
@@ -121,7 +127,7 @@ function projectPool(pool, now) {
       contribution: remaining * member.weight / totalWeight * 100,
     };
   });
-  const value = () => segments().reduce((sum, segment) => sum + segment.contribution, 0);
+  const value = () => kahanSum(segments().map(segment => segment.contribution).sort((a, b) => a - b));
   const point = at => ({ at, value: value(), segments: segments() });
   const points = [point(now)];
   const events = [];
@@ -129,7 +135,7 @@ function projectPool(pool, now) {
   for (const member of ordered) {
     const item = state.get(member);
     if (Number.isFinite(item.resetAt) && item.resetAt > now && item.resetAt <= horizon) scheduled.push({ at: item.resetAt, kind: 'reset', member });
-    if (item.unavailableUntil !== null && item.unavailableUntil <= horizon && Number.isFinite(item.resetAt) && item.resetAt > item.unavailableUntil) scheduled.push({ at: item.unavailableUntil, kind: 'cooldown', member });
+    if (item.unavailableUntil !== null && item.unavailableUntil > now && item.unavailableUntil <= horizon) scheduled.push({ at: item.unavailableUntil, kind: 'cooldown', member });
   }
   scheduled.sort((a, b) => a.at - b.at || (a.kind === 'reset' ? -1 : 1));
   for (let index = 0; index < scheduled.length;) {
@@ -144,7 +150,7 @@ function projectPool(pool, now) {
         item.remaining = 1;
         if (canResume && (item.unavailableUntil === null || item.unavailableUntil <= at)) item.active = true;
       } else {
-        if (canResume && item.resetAt !== null && item.resetAt > at) item.active = true;
+        if (canResume) item.active = true;
         item.unavailableUntil = null;
       }
       const after = item.active ? item.remaining : 0;
@@ -155,6 +161,17 @@ function projectPool(pool, now) {
   }
   if (points.at(-1).at < horizon) points.push(point(horizon));
   return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points, events };
+}
+
+function kahanSum(values) {
+  let total = 0;
+  let comp = 0;
+  for (const value of values) {
+    const next = total + value;
+    comp += Math.abs(total) >= Math.abs(value) ? (total - next) + value : (value - next) + total;
+    total = next;
+  }
+  return total + comp;
 }
 
 export function periodLabel(minutes) {

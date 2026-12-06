@@ -170,7 +170,7 @@ test('stale counts are unknown and cycle pools aggregate across subscriptions', 
   const prefs = { mode: 'compact' as const, selected: {} };
   const live = summary('codex', snapshot, prefs, 'Local', now);
   assert.equal(live.text, 'Codex · 3% 5h · 1h4m');
-  assert.equal(live.tooltip, 'Codex 1/2 available · 5-hour: 3% left (+2% in 1h4m) · Weekly: 4% left · resets in 3d');
+  assert.equal(live.tooltip, 'Codex 1/2 available · 5-hour: 3% left (+2% in 1h4m) · Weekly: 90% left · resets in 3d');
   assert.doesNotMatch(live.tooltip, /@example\.test/);
 
   snapshot.observedAt = now - 120001;
