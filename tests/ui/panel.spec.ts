@@ -505,14 +505,14 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
   await expect(page.locator('.forecast-card .forecast-chart')).toHaveCount(2);
   await expect(page.locator('.forecast-card').first()).not.toContainText('cached');
 
-  // Expired cycles (>4m old and past resetAt) render compact missing/stale status on the right of the header.
+  // Unspent reset-passed or in-cycle cached observations stay charted without a cached footer; pre-reset spent expired cycles render header status.
   await page.evaluate(async () => {
     const host = window as any; const state = await host.orca.plugin.request('usage.state');
     const cachedAt = Date.now() - 600_000;
     const expiredReset = Date.now() - 60_000;
     const agy = state.snapshot.accounts.find((a: any) => a.provider === 'antigravity');
     if (agy) {
-      agy.windows = agy.windows.map((w: any) => ({ ...w, observedAt: cachedAt, resetAt: expiredReset }));
+      agy.windows = agy.windows.map((w: any) => ({ ...w, usedPercent: 50, observedAt: cachedAt, resetAt: expiredReset }));
     }
     host.push({ ...state, targetProvider: 'antigravity' });
   });
