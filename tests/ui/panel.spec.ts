@@ -356,13 +356,13 @@ test('provider tabs allow switching to a provider with zero credentials on Accou
     host.push(state);
   });
 
-  const claudeTab = page.getByRole('tab', { name: /Claude Code credentials/i });
+  const claudeTab = page.getByRole('tab', { name: /Claude credentials/i });
   await claudeTab.click();
   await expect(claudeTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('.empty')).toContainText('No Claude Code credentials on this host.');
+  await expect(page.locator('.empty')).toContainText('No Claude credentials on this host.');
 
   await page.getByRole('tab', { name: 'Forecast', exact: true }).click();
-  const forecastClaudeTab = page.getByRole('tab', { name: /Claude Code credentials/i });
+  const forecastClaudeTab = page.getByRole('tab', { name: /Claude credentials/i });
   await expect(forecastClaudeTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.empty')).toContainText('No credentials for this provider.');
 });

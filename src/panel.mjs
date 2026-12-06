@@ -461,6 +461,10 @@ function renderNotice() {
   }
 }
 
+function providerDisplayName(provider) {
+  return provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : provider;
+}
+
 function renderProviderTabs(accounts) {
   const providers = [...new Set(['codex', 'claude', ...accounts.map(account => account.provider)])];
   if (!providers.includes(selectedProvider)) selectedProvider = providers[0];
@@ -472,8 +476,8 @@ function renderProviderTabs(accounts) {
   tabs.setAttribute('aria-label', 'Credential provider');
   for (const provider of providers) {
     const entries = accounts.filter(account => account.provider === provider);
-    const title = provider === 'codex' ? 'Codex credentials' : provider === 'claude' ? 'Claude Code credentials' : `${provider} credentials`;
-    const visibleName = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude Code' : provider;
+    const visibleName = providerDisplayName(provider);
+    const title = `${visibleName} credentials`;
     const tab = button(`${visibleName} · ${entries.length}`, () => { userSelectedProvider = true; selectedProvider = provider; selectedPlan = null; render(); }, { className: 'provider-tab', focus: `provider:${provider}` });
     const mark = providerMark(provider);
     if (mark) tab.prepend(mark);
@@ -569,7 +573,7 @@ function renderList() {
 
   const { entries, groups } = groupAccountsByPlan(accounts);
   if (!entries.length) {
-    content.append(el('div', `No ${selectedProvider === 'codex' ? 'Codex' : selectedProvider === 'claude' ? 'Claude Code' : selectedProvider} credentials on this host.`, 'empty'));
+    content.append(el('div', `No ${providerDisplayName(selectedProvider)} credentials on this host.`, 'empty'));
     return;
   }
 
@@ -867,15 +871,21 @@ function renderForecastCard(pool) {
       ?? [...point.segments].reverse().find(item => item.contribution > 0)
       ?? point.segments[0];
     setActiveBand(targetKey || segment?.key || '');
+    const plotPxTop = bounds.top + (plotTop / 170) * bounds.height;
+    const plotPxHeight = ((plotBottom - plotTop) / 170) * bounds.height;
+    const yFraction = clientY !== null
+      ? Math.max(0, Math.min(1, 1 - (clientY - plotPxTop) / (plotPxHeight || 1)))
+      : Math.max(0, Math.min(1, point.value / (scaleMax || 1)));
+    const pointerValue = yFraction * scaleMax;
     const px = x(at);
-    const py = y(point.value);
+    const py = y(pointerValue);
     vGuide.setAttribute('x1', String(px));
     vGuide.setAttribute('x2', String(px));
     vGuide.setAttribute('visibility', 'visible');
     hGuide.setAttribute('y1', String(py));
     hGuide.setAttribute('y2', String(py));
     hGuide.setAttribute('visibility', 'visible');
-    showAxisPills(at, point.value);
+    showAxisPills(at, pointerValue);
     renderInspector(segment, at, clientX, clientY);
   };
 
@@ -1006,7 +1016,7 @@ function renderDetail(account) {
   }
   const identityText = el('div', undefined, 'detail-name');
   identityText.append(el('div', credentialLabel(account), 'detail-email'));
-  const providerLabel = account.provider === 'codex' ? 'Codex' : account.provider === 'claude' ? 'Claude Code' : account.provider;
+  const providerLabel = providerDisplayName(account.provider);
   identityText.append(el('p', [providerLabel, account.rich?.plan ?? account.plan].filter(Boolean).join(' · '), 'quiet small'));
   identityTop.append(identityText);
   identityCard.append(identityTop);
