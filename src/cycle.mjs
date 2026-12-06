@@ -58,6 +58,21 @@ function exhaustedWeeklyResetAt(account, now) {
   return weekly ? weekly.resetAt : null;
 }
 
+function exhaustedOtherResetAt(account, excludePeriod, now) {
+  const resets = selectWindows(account)
+    .filter(window =>
+      window.model == null
+      && windowMinutes(window) !== excludePeriod
+      && isForecastFresh(window, now)
+      && Number.isFinite(window.usedPercent)
+      && window.usedPercent >= 100
+      && Number.isFinite(window.resetAt)
+      && window.resetAt > now,
+    )
+    .map(window => window.resetAt);
+  return resets.length ? Math.max(...resets) : null;
+}
+
 export function cyclePools(accounts, provider, now = Date.now()) {
   const grouped = new Map();
   for (const account of accounts) {
@@ -70,17 +85,22 @@ export function cyclePools(accounts, provider, now = Date.now()) {
       if (period === null || rawWindow.model != null) continue;
       let window = rawWindow.minutes === period ? rawWindow : { ...rawWindow, minutes: period };
       let blockedByWeekly = null;
-      if (period === 300 && weeklyBlockedUntil !== null && Number.isFinite(rawWindow.resetAt) && rawWindow.resetAt > now) {
-        if (rawWindow.resetAt <= weeklyBlockedUntil) {
-          window = { ...window, usedPercent: 100, resetAt: weeklyBlockedUntil };
-        } else if ((rawWindow.usedPercent ?? 0) >= 100) {
-          window = { ...window, usedPercent: 100 };
+      if (period === 300 && weeklyBlockedUntil !== null) {
+        if (Number.isFinite(rawWindow.resetAt) && rawWindow.resetAt > now) {
+          if (rawWindow.resetAt <= weeklyBlockedUntil) {
+            window = { ...window, usedPercent: 100, resetAt: weeklyBlockedUntil };
+          } else if ((rawWindow.usedPercent ?? 0) >= 100) {
+            window = { ...window, usedPercent: 100 };
+          } else {
+            blockedByWeekly = weeklyBlockedUntil;
+          }
         } else {
           blockedByWeekly = weeklyBlockedUntil;
         }
       }
+      const blockedByOther = period !== 300 ? exhaustedOtherResetAt(account, period, now) : null;
       const pool = grouped.get(period) ?? { period, members: [] };
-      pool.members.push({ account, window, weight, blockedByWeekly });
+      pool.members.push({ account, window, weight, blockedByWeekly, blockedByOther });
       grouped.set(period, pool);
     }
   }
@@ -96,12 +116,17 @@ function projectPool(pool, now) {
   const ordered = [...valid].sort((a, b) => credentialLabel(a.account).localeCompare(credentialLabel(b.account)) || a.account.key.localeCompare(b.account.key));
   const state = new Map(ordered.map(member => {
     const cooldownUntil = nextCredentialAvailability(member.account, now);
-    const unavailableUntil = cooldownUntil !== null && member.blockedByWeekly !== null
-      ? Math.max(cooldownUntil, member.blockedByWeekly)
-      : cooldownUntil ?? member.blockedByWeekly;
+    const inferredWait = member.blockedByWeekly ?? (member.account.available === false ? member.blockedByOther : null);
+    const unavailableUntil = cooldownUntil !== null && inferredWait !== null
+      ? Math.max(cooldownUntil, inferredWait)
+      : cooldownUntil ?? inferredWait;
+    const healthyCredential = !member.account.disabled && !member.account.requiresSignIn && !member.account.unavailable;
+    const windowBlockedOnlyByMissingSignal = member.account.available === false && unavailableUntil === null && member.window.usedPercent < 100;
+    const active = member.blockedByWeekly === null && unavailableUntil === null
+      && (member.account.available === true || (healthyCredential && (windowBlockedOnlyByMissingSignal || member.window.usedPercent >= 100)));
     return [member, {
       remaining: 1 - member.window.usedPercent / 100,
-      active: member.account.available === true && member.blockedByWeekly === null,
+      active,
       unavailableUntil,
       resetAt: member.window.resetAt,
     }];
@@ -129,7 +154,7 @@ function projectPool(pool, now) {
   for (const member of ordered) {
     const item = state.get(member);
     if (Number.isFinite(item.resetAt) && item.resetAt > now && item.resetAt <= horizon) scheduled.push({ at: item.resetAt, kind: 'reset', member });
-    if (item.unavailableUntil !== null && item.unavailableUntil <= horizon && Number.isFinite(item.resetAt) && item.resetAt > item.unavailableUntil) scheduled.push({ at: item.unavailableUntil, kind: 'cooldown', member });
+    if (item.unavailableUntil !== null && item.unavailableUntil > now && item.unavailableUntil <= horizon) scheduled.push({ at: item.unavailableUntil, kind: 'cooldown', member });
   }
   scheduled.sort((a, b) => a.at - b.at || (a.kind === 'reset' ? -1 : 1));
   for (let index = 0; index < scheduled.length;) {
@@ -144,8 +169,8 @@ function projectPool(pool, now) {
         item.remaining = 1;
         if (canResume && (item.unavailableUntil === null || item.unavailableUntil <= at)) item.active = true;
       } else {
-        if (canResume && item.resetAt !== null && item.resetAt > at) item.active = true;
         item.unavailableUntil = null;
+        if (canResume) item.active = true;
       }
       const after = item.active ? item.remaining : 0;
       const change = (after - before) * event.member.weight / totalWeight * 100;
