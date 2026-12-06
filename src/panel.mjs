@@ -13,6 +13,7 @@ const tabbar = document.getElementById('tabbar');
 let view;
 let detailKey = null;
 let selectedProvider = 'codex';
+let userSelectedProvider = false;
 let pageMode = 'accounts'; // 'accounts' | 'forecast' | 'detail' | 'connections'
 let returnTab = 'accounts';
 let renderedPageMode = 'accounts';
@@ -255,6 +256,7 @@ async function selectHost(id) {
   hostMenuOpen = false;
   if (!id || id === view?.selectedHost) { render(); return; }
   hostGeneration++; localIntents.clear();
+  userSelectedProvider = false;
   const selection = ++selectionSerial;
   detailSerial++; detailsLoading = false;
   detailKey = null; returnScroll = 0; message = ''; busy = true;
@@ -461,7 +463,10 @@ function renderNotice() {
 
 function renderProviderTabs(accounts) {
   const providers = [...new Set(['codex', 'claude', ...accounts.map(account => account.provider)])];
-  if (accounts.length && !accounts.some(account => account.provider === selectedProvider)) selectedProvider = accounts[0].provider;
+  if (!providers.includes(selectedProvider)) selectedProvider = providers[0];
+  else if (!userSelectedProvider && accounts.length && !accounts.some(account => account.provider === selectedProvider)) {
+    selectedProvider = accounts[0].provider;
+  }
   const tabs = el('div', undefined, 'provider-tabs');
   tabs.setAttribute('role', 'tablist');
   tabs.setAttribute('aria-label', 'Credential provider');
@@ -469,7 +474,7 @@ function renderProviderTabs(accounts) {
     const entries = accounts.filter(account => account.provider === provider);
     const title = provider === 'codex' ? 'Codex credentials' : provider === 'claude' ? 'Claude Code credentials' : `${provider} credentials`;
     const visibleName = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude Code' : provider;
-    const tab = button(`${visibleName} · ${entries.length}`, () => { selectedProvider = provider; render(); }, { className: 'provider-tab', focus: `provider:${provider}` });
+    const tab = button(`${visibleName} · ${entries.length}`, () => { userSelectedProvider = true; selectedProvider = provider; render(); }, { className: 'provider-tab', focus: `provider:${provider}` });
     const mark = providerMark(provider);
     if (mark) tab.prepend(mark);
     tab.setAttribute('role', 'tab');

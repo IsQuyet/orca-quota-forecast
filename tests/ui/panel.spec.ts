@@ -332,3 +332,22 @@ test('async toggle focus and error stay attached to account without locking swit
   await expect(page.locator('.detail')).toContainText('rejected');
   await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeEnabled();
 });
+
+test('provider tabs allow switching to a provider with zero credentials on Accounts and Forecast', async ({ page }) => {
+  await fixture(page);
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state');
+    state.snapshot.accounts = state.snapshot.accounts.map((a: any) => ({ ...a, provider: 'codex' }));
+    host.push(state);
+  });
+
+  const claudeTab = page.getByRole('tab', { name: /Claude Code credentials/i });
+  await claudeTab.click();
+  await expect(claudeTab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.empty')).toContainText('No Claude Code credentials on this host.');
+
+  await page.getByRole('tab', { name: 'Forecast', exact: true }).click();
+  const forecastClaudeTab = page.getByRole('tab', { name: /Claude Code credentials/i });
+  await expect(forecastClaudeTab).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.empty')).toContainText('No credentials for this provider.');
+});
