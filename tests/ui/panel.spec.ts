@@ -503,7 +503,7 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
   });
   await expect(page.locator('.forecast-group-head h3')).toHaveText(['Gemini Models', 'Claude & GPT']);
   await expect(page.locator('.forecast-card .forecast-chart')).toHaveCount(2);
-  await expect(page.locator('.forecast-card').first()).toContainText('1 cached (updated 10m ago).');
+  await expect(page.locator('.forecast-card').first()).not.toContainText('cached');
 
   // Expired cycles (>4m old and past resetAt) render compact missing/stale status on the right of the header.
   await page.evaluate(async () => {
@@ -519,8 +519,8 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
   await expect(page.locator('.forecast-card-head-empty .forecast-card-title').first()).toHaveText('5-hour');
   await expect(page.locator('.forecast-card-head-empty .forecast-empty-status').first()).toHaveText('1 missing or stale quota');
 
-  // Period card refresh button requests usage.refreshPool targeting only the affected stale/missing credential keys.
-  const fiveHourRefresh = page.locator('.forecast-card').first().locator('.forecast-refresh-btn');
+  // Period card refresh button sits inline beside the title and requests usage.refreshPool for affected credential keys.
+  const fiveHourRefresh = page.locator('.forecast-card').first().locator('.forecast-title-row .forecast-refresh-btn');
   await expect(fiveHourRefresh).toBeVisible();
   await fiveHourRefresh.click();
   await expect.poll(() => page.evaluate(() => {

@@ -748,16 +748,16 @@ function renderForecastCard(pool, grouped = false) {
   const title = grouped || !pool.group ? periodLabel(pool.period) : `${pool.group} · ${periodLabel(pool.period)}`;
   const refreshBtn = forecastRefreshButton(pool, title);
 
+  const titleRow = el('div', undefined, 'forecast-title-row');
+  titleRow.append(el('div', title, 'forecast-card-title'), refreshBtn);
+
   if (!pool.points.length) {
     card.classList.add('forecast-card-empty');
     const head = el('div', undefined, 'forecast-card-head forecast-card-head-empty');
-    head.append(el('div', title, 'forecast-card-title'));
     const statusText = pool.excluded
       ? `${pool.excluded} missing or stale quota`
       : 'No upcoming reset in this cycle';
-    const headRight = el('div', undefined, 'forecast-head-right');
-    headRight.append(el('span', statusText, 'forecast-empty-status'), refreshBtn);
-    head.append(headRight);
+    head.append(titleRow, el('span', statusText, 'forecast-empty-status'));
     card.append(head);
     return card;
   }
@@ -773,7 +773,7 @@ function renderForecastCard(pool, grouped = false) {
 
   const head = el('div', undefined, 'forecast-card-head');
   const headLeft = el('div');
-  headLeft.append(el('div', title, 'forecast-card-title'));
+  headLeft.append(titleRow);
   headLeft.append(el('div', subText, 'forecast-card-sub'));
 
   const readout = el('div', undefined, 'forecast-readout');
@@ -783,10 +783,7 @@ function renderForecastCard(pool, grouped = false) {
   valueLine.append(valueNum, valueUnit);
   readout.append(valueLine);
 
-  const headRight = el('div', undefined, 'forecast-head-right');
-  headRight.append(readout, refreshBtn);
-
-  head.append(headLeft, headRight);
+  head.append(headLeft, readout);
   card.append(head);
 
   const latest = pool.points.at(-1).at;
@@ -1060,13 +1057,7 @@ function renderForecastCard(pool, grouped = false) {
   plot.append(svg, inspector);
   card.append(plot);
 
-  const notes = [];
-  if (pool.staleIncluded) {
-    const oldest = pool.oldestObservedAt != null ? age(pool.oldestObservedAt) : null;
-    notes.push(`${pool.staleIncluded} cached${oldest ? ` (${oldest.toLowerCase()})` : ''}`);
-  }
-  if (pool.excluded) notes.push(`${pool.excluded} omitted (missing or stale quota)`);
-  if (notes.length) card.append(el('p', `${notes.join(' · ')}.`, 'quiet small'));
+  if (pool.excluded) card.append(el('p', `${pool.excluded} omitted (missing or stale quota).`, 'quiet small'));
   return card;
 }
 

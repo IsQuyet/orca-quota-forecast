@@ -722,12 +722,12 @@ dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; fo
   align-items: center;
 }
 
+.forecast-title-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .forecast-card-title { font-size: 14px; font-weight: 600; letter-spacing: -0.2px; }
 .forecast-card-sub { font-size: 11px; color: var(--usage-muted-foreground); margin-top: 2px; min-height: 15px; }
-.forecast-head-right { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .forecast-empty-status { font-size: 11.5px; color: var(--usage-muted-foreground); text-align: right; flex: none; }
-.forecast-refresh-btn { width: 24px; height: 24px; flex: none; }
-.forecast-refresh-btn svg { width: 13px; height: 13px; }
+.forecast-refresh-btn { width: 22px; height: 22px; flex: none; }
+.forecast-refresh-btn svg { width: 12px; height: 12px; }
 
 .forecast-readout { text-align: right; flex: none; }
 .forecast-hero-value { font-size: 22px; font-weight: 700; letter-spacing: -0.6px; font-variant-numeric: tabular-nums; line-height: 1.1; }

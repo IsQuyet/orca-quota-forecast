@@ -79,12 +79,12 @@ test('disabled accounts are excluded from forecast pool aggregation', () => {
 test('exhausted weekly quota locks 5-hour capacity to zero and defers recovery to weekly reset', () => {
   const now = Date.now();
   const blocked = account('blocked', 'Max 5x', [
-    window(300, 30, now + 2 * 60 * 60_000),
-    window(10080, 100, now + 4 * 60 * 60_000),
+    window(300, 30, now + 2 * 60 * 60_000, now),
+    window(10080, 100, now + 4 * 60 * 60_000, now),
   ], { available: false, quotaBlocked: true });
   const healthy = account('healthy', 'Max 5x', [
-    window(300, 20, now + 3 * 60 * 60_000),
-    window(10080, 50, now + 5 * 86400_000),
+    window(300, 20, now + 3 * 60 * 60_000, now),
+    window(10080, 50, now + 5 * 86400_000, now),
   ]);
   const [fiveHour] = cyclePools([blocked, healthy], 'claude', now);
   assert.equal(fiveHour!.period, 300);
