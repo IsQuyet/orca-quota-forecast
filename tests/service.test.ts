@@ -870,3 +870,71 @@ test('manual ordered refresh bypasses 5-minute quota cache and batch skips disab
     assert.equal(controller.view().snapshot!.accounts[0]!.rich!.windows[0]!.usedPercent, 45);
   } finally { controller.dispose(); }
 });
+
+test('retryAt only defers background refresh without blocking manual actions or per-account errors', async () => {
+  const calls: string[] = [];
+  let failHostWithRetryAt = false;
+  let disabled = false;
+  const controller = new Controller(profiles, memory(), async request => {
+    calls.push(request.operation);
+    if (request.operation === 'read' && failHostWithRetryAt) {
+      return { error: 'Rate limit exceeded', retryAt: Date.now() + 120000 };
+    }
+    if (request.operation === 'toggle') {
+      disabled = request.disabled!;
+      return { accounts: [{ ...structuredClone(account), disabled, available: !disabled }], observedAt: Date.now(), mutation: 'confirmed' };
+    }
+    if (request.operation === 'rich') {
+      return {
+        accounts: [{ ...structuredClone(account), disabled, available: !disabled }], observedAt: Date.now(),
+        rich: { windows: [{ id: 'weekly', label: 'Weekly', minutes: 10080, usedPercent: 33, resetAt: Date.now() + 86400000, observedAt: Date.now() }], observedAt: Date.now(), retryAt: Date.now() + 120000 },
+      };
+    }
+    return { accounts: [{ ...structuredClone(account), disabled, available: !disabled }], observedAt: Date.now() };
+  });
+  await controller.initialize();
+  try {
+    await controller.select('local');
+    await controller.details(target(controller.view().snapshot!));
+    // Forced details bypasses cached per-account retryAt.
+    await controller.details(target(controller.view().snapshot!), undefined, true);
+    assert.equal(calls.filter(c => c === 'rich').length, 2);
+
+    // Host-level Retry-After defers background refresh(), but never blocks toggle() or manual refresh(true).
+    failHostWithRetryAt = true;
+    await controller.refresh();
+    const afterHostLimit = calls.length;
+    await controller.refresh(false);
+    assert.equal(calls.length, afterHostLimit);
+
+    failHostWithRetryAt = false;
+    await controller.toggle({ ...target(controller.view().snapshot!), disabled: true });
+    assert.equal(controller.view().snapshot!.accounts[0]!.disabled, true);
+    await controller.refresh(true);
+    assert.equal(controller.view().snapshot!.error, undefined);
+  } finally { controller.dispose(); }
+});
+
+test('details preserves prior quota windows and isolates rich-stage failure to the account', async () => {
+  let broken = false;
+  const controller = new Controller(profiles, memory(), async request => {
+    if (request.operation === 'rich' && broken) {
+      return { ...good(), rich: { windows: null, observedAt: Date.now() } } as unknown as CollectorResult;
+    }
+    if (request.operation === 'rich') {
+      return { ...good(), rich: { windows: [{ label: 'Weekly', usedPercent: 18, observedAt: Date.now(), resetAt: null }], observedAt: Date.now() } };
+    }
+    return good();
+  });
+  await controller.initialize();
+  try {
+    await controller.select('local');
+    await controller.details(target(controller.view().snapshot!));
+    broken = true;
+    await controller.details(target(controller.view().snapshot!), undefined, true);
+    const snap = controller.view().snapshot!;
+    assert.equal(snap.error, undefined);
+    assert.equal(snap.accounts[0]!.rich!.windows[0]!.usedPercent, 18);
+    assert.ok(snap.accounts[0]!.rich!.error);
+  } finally { controller.dispose(); }
+});

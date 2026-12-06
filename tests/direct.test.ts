@@ -178,3 +178,12 @@ test('a local non-loopback HTTP endpoint is rejected before fetch', async () => 
   assert.equal(calls, 0);
   assert.equal(result.code, 'profile');
 });
+
+test('direct 429 without Retry-After header does not fabricate a lockout timer', async () => {
+  const fetcher: typeof fetch = async input => new URL(String(input)).pathname.endsWith('/credentials')
+    ? jsonResponse({ files: credentials })
+    : jsonResponse({ status_code: 429, body: '{}' });
+  const result = await runDirect({ profile: directProfile(), operation: 'rich', identity: { name: 'codex.json', authIndex: 'auth-1' } }, 'management-key-secret', undefined, fetcher);
+  assert.equal(result.rich?.retryAt, undefined);
+  assert.match(result.rich?.error ?? '', /limit/i);
+});

@@ -78,7 +78,7 @@ export async function readQuota(baseUrl: string, key: string, entry: JsonObject,
     return { windows, plan, credits: providerCredits(body), ...(resetEntitlements ? { resetEntitlements } : {}), observedAt };
   } catch (error) {
     if (error instanceof DirectFailure && (error.reason === 'auth' || error.reason === 'forbidden')) throw error;
-    if (error instanceof DirectFailure) return { windows: [], observedAt, error: directErrorMessage(error), ...(error.reason === 'rate-limit' || error.reason === 'provider-rate-limit' ? { retryAt: error.retryAt ?? Date.now() + 60_000 } : {}) };
+    if (error instanceof DirectFailure) return { windows: [], observedAt, error: directErrorMessage(error), ...(error.retryAt ? { retryAt: error.retryAt } : {}) };
     return { windows: [], observedAt, error: 'Provider quota response could not be read.' };
   }
 }

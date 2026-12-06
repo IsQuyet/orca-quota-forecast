@@ -16,6 +16,18 @@ function credentialState(accounts: Account[]): string {
   })));
 }
 
+/** Merge updated rich metadata onto prior windows when a probe returns empty windows. */
+function mergeRich(previous: Rich | undefined, next: Rich): Rich {
+  return {
+    ...next,
+    windows: next.windows.length ? next.windows : previous?.windows ?? [],
+    plan: next.plan ?? previous?.plan ?? null,
+    credits: next.credits ?? previous?.credits ?? null,
+    resetEntitlements: next.resetEntitlements ?? previous?.resetEntitlements ?? null,
+    observedAt: next.windows.length ? next.observedAt : previous?.observedAt ?? next.observedAt,
+  };
+}
+
 class Connection {
   snapshotId = randomUUID();
   accounts: Account[] = [];
@@ -44,7 +56,6 @@ class Connection {
     const epoch = this.epoch;
     const result = this.tail.then(async () => {
       if (this.journal.rejected) throw new Error('Management authentication rejected; use Retry authentication once');
-      if (Date.now() < this.retryAt) throw new Error('Host requested a delay; try again after Retry-After');
       if (epoch !== this.epoch) throw new Error('Request cancelled');
       const controller = new AbortController();
       this.current = { operation, controller };
@@ -229,7 +240,7 @@ export class Controller {
     const accounts = connection.accounts.filter(account => account.disabled !== true && (account.provider === 'codex' || account.provider === 'claude'));
     const pending = accounts.filter(account => {
       const cached = connection.rich.get(account.key);
-      return !cached || (now >= (cached.value.retryAt ?? 0) && (force || now >= cached.fetchedAt + 300000));
+      return !cached || force || (now >= (cached.value.retryAt ?? 0) && now >= cached.fetchedAt + 300000);
     });
     if (!pending.length) return;
     const epoch = connection.epoch;
@@ -246,15 +257,7 @@ export class Controller {
           for (const observation of result.quotaObservations) {
             const account = connection.accounts.find(item => item.identity.name === observation.identity.name && item.identity.authIndex === observation.identity.authIndex);
             if (!account) continue;
-            const previous = connection.rich.get(account.key)?.value;
-            const value = { ...observation.rich,
-              windows: observation.rich.windows.length ? observation.rich.windows : previous?.windows ?? [],
-              plan: observation.rich.plan ?? previous?.plan ?? null,
-              credits: observation.rich.credits ?? previous?.credits ?? null,
-              resetEntitlements: observation.rich.resetEntitlements ?? previous?.resetEntitlements ?? null,
-              observedAt: observation.rich.windows.length ? observation.rich.observedAt : previous?.observedAt ?? observation.rich.observedAt,
-            };
-            connection.rich.set(account.key, { value, fetchedAt: Date.now() });
+            connection.rich.set(account.key, { value: mergeRich(connection.rich.get(account.key)?.value, observation.rich), fetchedAt: Date.now() });
           }
           this.changed();
         }
@@ -278,6 +281,7 @@ export class Controller {
   async refresh(ordered = false) {
     const connection = this.selected();
     if (!connection || connection.journal.rejected) return this.view();
+    if (!ordered && Date.now() < connection.retryAt) return this.view();
     if (!connection.read || ordered) {
       const epoch = connection.epoch;
       connection.readSucceeded = false;
@@ -320,7 +324,7 @@ export class Controller {
     const initialIdentity = { ...account.identity };
     if (force && connection.loadingDetails.has(account.key)) return this.view();
     const cached = connection.rich.get(account.key);
-    if (cached && (Date.now() < (cached.value.retryAt ?? 0) || (!force && Date.now() < cached.fetchedAt + 300000))) return this.view();
+    if (cached && !force && (Date.now() < (cached.value.retryAt ?? 0) || Date.now() < cached.fetchedAt + 300000)) return this.view();
     const epoch = connection.epoch;
     connection.loadingDetails.set(account.key, (connection.loadingDetails.get(account.key) ?? 0) + 1);
     this.changed();
@@ -331,26 +335,29 @@ export class Controller {
         throw new Error('Credential identity changed; refresh before acting');
       }
       const current = connection.rich.get(account.key);
-      if (current && (Date.now() < (current.value.retryAt ?? 0) || (!force && Date.now() < current.fetchedAt + 300000))) return;
+      if (current && !force && (Date.now() < (current.value.retryAt ?? 0) || Date.now() < current.fetchedAt + 300000)) return;
       const started = Date.now(); let stage: 'transport' | 'apply' | 'rich' = 'transport';
       try {
         const result = await this.transport({ profile: connection.journal.profile, operation: 'rich', identity: account.identity }, callerSignal ? AbortSignal.any([signal, callerSignal]) : signal);
         stage = 'apply'; await this.apply(connection, result, epoch);
         stage = 'rich';
         if (result.rich && epoch === connection.epoch && !connection.journal.rejected) {
-          const old = connection.rich.get(account.key)?.value;
-          const value = { ...result.rich,
-            windows: result.rich.windows.length ? result.rich.windows : old?.windows ?? [],
-            plan: result.rich.plan ?? old?.plan ?? null, credits: result.rich.credits ?? old?.credits ?? null,
-            resetEntitlements: result.rich.resetEntitlements ?? old?.resetEntitlements ?? null,
-            observedAt: result.rich.windows.length ? result.rich.observedAt : old?.observedAt ?? result.rich.observedAt,
-          };
-          connection.rich.set(account.key, { value, fetchedAt: Date.now() });
+          connection.rich.set(account.key, { value: mergeRich(connection.rich.get(account.key)?.value, result.rich), fetchedAt: Date.now() });
           this.changed();
         }
       } catch (error) {
         this.report('rich', stage, error, started);
-        if (epoch === connection.epoch && !callerSignal?.aborted) { connection.error = failureMessage(error) ?? 'Host transport unavailable; last data is stale'; this.changed(); }
+        if (epoch === connection.epoch && !callerSignal?.aborted && !connection.journal.rejected) {
+          if (stage === 'rich') {
+            connection.rich.set(account.key, {
+              value: mergeRich(connection.rich.get(account.key)?.value, { windows: [], observedAt: Date.now(), error: failureMessage(error) ?? 'Could not read this credential quota.' }),
+              fetchedAt: Date.now(),
+            });
+          } else {
+            connection.error = failureMessage(error) ?? 'Host transport unavailable; last data is stale';
+          }
+          this.changed();
+        }
       }
     }); } finally {
       const remaining = (connection.loadingDetails.get(account.key) ?? 1) - 1;

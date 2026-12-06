@@ -36,8 +36,10 @@ export async function runDirect(request: CollectorRequest, key: string | null, s
           } catch (error) {
             if (signal?.aborted) { fatalError = error; return; }
             if (error instanceof DirectFailure && (error.reason === 'auth' || error.reason === 'forbidden')) { fatalError = error; return; }
-            const retryAt = error instanceof DirectFailure && (error.reason === 'rate-limit' || error.reason === 'provider-rate-limit') ? error.retryAt ?? Date.now() + 60_000 : undefined;
-            observations[index] = { identity: target.account.identity, rich: { windows: [], observedAt: Date.now(), error: 'Could not read this credential quota.', ...(retryAt ? { retryAt } : {}) } };
+            observations[index] = {
+              identity: target.account.identity,
+              rich: { windows: [], observedAt: Date.now(), error: 'Could not read this credential quota.', ...(error instanceof DirectFailure && error.retryAt ? { retryAt: error.retryAt } : {}) },
+            };
           }
         }
       });
@@ -75,7 +77,7 @@ export async function runDirect(request: CollectorRequest, key: string | null, s
   } catch (error) {
     if (error instanceof DirectFailure) {
       const authRejected = error.reason === 'auth' || error.reason === 'forbidden';
-      return { error: directErrorMessage(error), code: error.reason, ...(authRejected ? { authRejected: true } : {}), ...(error.reason === 'rate-limit' ? { retryAt: error.retryAt ?? Date.now() + 60_000 } : {}) };
+      return { error: directErrorMessage(error), code: error.reason, ...(authRejected ? { authRejected: true } : {}), ...(error.retryAt ? { retryAt: error.retryAt } : {}) };
     }
     return { error: 'CPA response could not be processed.', code: 'schema' };
   }
