@@ -2,9 +2,25 @@ import { isObservationFresh, selectWindows } from './quota.mjs';
 import { credentialLabel } from './presentation.mjs';
 
 const CAPACITY = {
-  codex: new Map([['plus', 1], ['pro 100', 5], ['pro 200', 20]]),
-  claude: new Map([['pro', 1], ['max', 5], ['max 5x', 5], ['max 20x', 20]]),
+  codex: new Map([['free', 1], ['go', 1], ['plus', 1], ['team', 1], ['edu', 1], ['enterprise', 1], ['pro 100', 5], ['pro 200', 20], ['pro 500', 50]]),
+  claude: new Map([['free', 1], ['pro', 1], ['team', 1], ['enterprise', 1], ['max', 5], ['max 5x', 5], ['max 20x', 20]]),
 };
+
+const FORECAST_FRESH_MS = 240_000;
+
+function isForecastFresh(window, now) {
+  const observed = window?.observedAt;
+  return observed != null && now - observed <= FORECAST_FRESH_MS && now >= observed;
+}
+
+function windowMinutes(window) {
+  if (Number.isFinite(window?.minutes) && window.minutes > 0) return window.minutes;
+  const id = String(window?.id ?? '').toLowerCase();
+  if (id === 'five_hour' || id === '5h') return 300;
+  if (id === 'seven_day' || id === '7d' || id.startsWith('seven_day_')) return 10080;
+  if (id === 'monthly' || id === '30d') return 43200;
+  return null;
+}
 
 export function subscriptionWeight(provider, plan) {
   if (typeof plan !== 'string' || !plan.trim()) return null;
@@ -32,8 +48,8 @@ function nextCredentialAvailability(account, now) {
 function exhaustedWeeklyResetAt(account, now) {
   const weekly = selectWindows(account).find(window =>
     window.model == null
-    && (window.minutes === 10080 || window.id === 'seven_day' || window.id === '7d')
-    && isObservationFresh(window, now)
+    && (windowMinutes(window) === 10080 || window.id === 'seven_day' || window.id === '7d')
+    && isForecastFresh(window, now)
     && Number.isFinite(window.usedPercent)
     && window.usedPercent >= 100
     && Number.isFinite(window.resetAt)
@@ -47,23 +63,22 @@ export function cyclePools(accounts, provider, now = Date.now()) {
   for (const account of accounts) {
     if (account.provider !== provider || account.disabled === true) continue;
     const plan = account.rich?.plan ?? account.plan;
-    const weight = subscriptionWeight(provider, plan);
-    if (weight == null) continue;
+    const weight = subscriptionWeight(provider, plan) ?? 1;
     const weeklyBlockedUntil = exhaustedWeeklyResetAt(account, now);
     for (const rawWindow of selectWindows(account)) {
-      if (!Number.isFinite(rawWindow.minutes) || rawWindow.minutes <= 0 || rawWindow.model != null) continue;
-      let window = rawWindow;
+      const period = windowMinutes(rawWindow);
+      if (period === null || rawWindow.model != null) continue;
+      let window = rawWindow.minutes === period ? rawWindow : { ...rawWindow, minutes: period };
       let blockedByWeekly = null;
-      if (rawWindow.minutes === 300 && weeklyBlockedUntil !== null && Number.isFinite(rawWindow.resetAt) && rawWindow.resetAt > now) {
+      if (period === 300 && weeklyBlockedUntil !== null && Number.isFinite(rawWindow.resetAt) && rawWindow.resetAt > now) {
         if (rawWindow.resetAt <= weeklyBlockedUntil) {
-          window = { ...rawWindow, usedPercent: 100, resetAt: weeklyBlockedUntil };
+          window = { ...window, usedPercent: 100, resetAt: weeklyBlockedUntil };
         } else if ((rawWindow.usedPercent ?? 0) >= 100) {
-          window = { ...rawWindow, usedPercent: 100 };
+          window = { ...window, usedPercent: 100 };
         } else {
           blockedByWeekly = weeklyBlockedUntil;
         }
       }
-      const period = window.minutes;
       const pool = grouped.get(period) ?? { period, members: [] };
       pool.members.push({ account, window, weight, blockedByWeekly });
       grouped.set(period, pool);
@@ -73,7 +88,7 @@ export function cyclePools(accounts, provider, now = Date.now()) {
 }
 
 function projectPool(pool, now) {
-  const valid = pool.members.filter(({ window }) => Number.isFinite(window.usedPercent) && window.usedPercent >= 0 && window.usedPercent <= 100 && isObservationFresh(window, now));
+  const valid = pool.members.filter(({ window }) => Number.isFinite(window.usedPercent) && window.usedPercent >= 0 && window.usedPercent <= 100 && isForecastFresh(window, now));
   const totalWeight = valid.reduce((sum, member) => sum + member.weight, 0);
   const horizon = now + pool.period * 60000;
   if (!valid.length || totalWeight <= 0) return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points: [], events: [] };

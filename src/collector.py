@@ -134,7 +134,8 @@ def normalize_rich(provider, responses, observed):
         for key in ("five_hour", "seven_day", "seven_day_oauth_apps", "seven_day_opus", "seven_day_sonnet", "seven_day_cowork", "iguana_necktie"):
             value = usage.get(key)
             if isinstance(value, dict):
-                windows.append(window(key.replace("_", " ").title(), value.get("utilization"), timestamp(value.get("resets_at")), observed, window_id=key))
+                minutes = 300 if key == "five_hour" else (10080 if key.startswith("seven_day") else None)
+                windows.append(window(key.replace("_", " ").title(), value.get("utilization"), timestamp(value.get("resets_at")), observed, minutes=minutes, window_id=key))
         profile = responses.get("profile") or {}
         org = profile.get("organization") or {}
         account = profile.get("account") or {}

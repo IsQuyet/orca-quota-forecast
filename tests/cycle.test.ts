@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cyclePools, periodLabel, subscriptionWeight } from '../src/cycle.mjs';
-import type { Account } from '../src/types.ts';
+import type { Account, Window } from '../src/types.ts';
 
-const window = (minutes: number, usedPercent: number, resetAt: number) => ({ label: `${minutes} minutes`, minutes, usedPercent, resetAt, observedAt: Date.now() });
-const account = (key: string, plan: string, windows: ReturnType<typeof window>[], overrides: Partial<Account> = {}): Account => ({
+const window = (minutes: number, usedPercent: number, resetAt: number): Window => ({ label: `${minutes} minutes`, minutes, usedPercent, resetAt, observedAt: Date.now() });
+const account = (key: string, plan: string, windows: Window[], overrides: Partial<Account> = {}): Account => ({
   key, identity: { name: key, authIndex: key }, provider: 'claude', plan, email: `${key}@example.test`, name: key, status: 'active',
   available: true, disabled: false, requiresSignIn: false, unavailable: false, quotaBlocked: false, priority: null, credits: null,
   windows, modelWindows: [], cooldowns: [], recent: [], ...overrides,
@@ -105,4 +105,19 @@ test('non-exhausted weekly quota keeps 5-hour window independent', () => {
   const [fiveHour] = cyclePools([lowWeekly], 'claude', now);
   assert.equal(Math.round(fiveHour!.points[0]!.value), 60);
   assert.equal(fiveHour!.events[0]!.at, now + 2 * 60 * 60_000);
+});
+
+test('forecast includes Team/unreported plans, infers standard window periods, and tolerates 3-minute idle cache', () => {
+  const now = Date.now();
+  const cachedObserved = now - 180_000;
+  const teamCodex = account('team', 'Team', [
+    { id: 'five_hour', label: '5 hours', usedPercent: 25, resetAt: now + 60 * 60_000, observedAt: cachedObserved },
+  ], { provider: 'codex' });
+  const unreportedCodex = account('unreported', '', [
+    { label: 'Weekly', minutes: 10080, usedPercent: 50, resetAt: now + 86400_000, observedAt: cachedObserved },
+  ], { provider: 'codex', plan: null });
+  const pools = cyclePools([teamCodex, unreportedCodex], 'codex', now);
+  assert.deepEqual(pools.map(p => p.period), [300, 10080]);
+  assert.equal(Math.round(pools[0]!.points[0]!.value), 75);
+  assert.equal(Math.round(pools[1]!.points[0]!.value), 50);
 });
