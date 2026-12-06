@@ -75,8 +75,8 @@ export function cyclePools(accounts, provider, now = Date.now()) {
 function projectPool(pool, now) {
   const valid = pool.members.filter(({ window }) => Number.isFinite(window.usedPercent) && window.usedPercent >= 0 && window.usedPercent <= 100 && isObservationFresh(window, now));
   const totalWeight = valid.reduce((sum, member) => sum + member.weight, 0);
-  const horizon = valid.reduce((latest, { window }) => Number.isFinite(window.resetAt) && window.resetAt > now ? Math.max(latest, window.resetAt) : latest, now);
-  if (!valid.length || totalWeight <= 0 || horizon <= now) return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points: [], events: [] };
+  const horizon = now + pool.period * 60000;
+  if (!valid.length || totalWeight <= 0) return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points: [], events: [] };
 
   const ordered = [...valid].sort((a, b) => credentialLabel(a.account).localeCompare(credentialLabel(b.account)) || a.account.key.localeCompare(b.account.key));
   const state = new Map(ordered.map(member => {
@@ -136,6 +136,7 @@ function projectPool(pool, now) {
     }
     points.push(point(at));
   }
+  if (points.at(-1).at < horizon) points.push(point(horizon));
   return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points, events };
 }
 

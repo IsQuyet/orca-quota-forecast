@@ -105,6 +105,24 @@ function resetShort(at) {
   return shortCountdown(at);
 }
 
+function periodAxisLabel(minutes) {
+  if (minutes === 300) return '5h';
+  if (minutes === 10080) return '7d';
+  if (minutes === 43200) return '30d';
+  if (minutes % 1440 === 0) return `${minutes / 1440}d`;
+  if (minutes % 60 === 0) return `${minutes / 60}h`;
+  return `${minutes}m`;
+}
+
+function formatClockAt(at, base = Date.now()) {
+  const date = new Date(at);
+  const sameDay = new Date(base).toDateString() === date.toDateString();
+  const time = new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+  if (sameDay) return time;
+  const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date);
+  return `${day}, ${time}`;
+}
+
 function resetDetail(at) {
   const when = humanDate(at);
   if (!when) return null;
@@ -698,9 +716,9 @@ function renderForecastCard(pool) {
     guide.setAttribute('x2', String(x(at)));
     guide.setAttribute('visibility', 'visible');
 
-    const whenLabel = at <= pool.points[0].at + 60000 ? 'now' : `in ${shortCountdown(at, pool.points[0].at)}`;
+    const isNow = at <= pool.points[0].at + 60000;
     valueNum.textContent = `${Math.round(point.value)}%`;
-    valueUnit.textContent = `left (${whenLabel})`;
+    valueUnit.textContent = isNow ? 'left now' : `left · ${formatClockAt(at, pool.points[0].at)}`;
     hoverLine.textContent = segment ? `${segment.plan} · ${Math.round(segment.contribution)}% of pool` : '';
   };
 
@@ -734,27 +752,28 @@ function renderForecastCard(pool) {
   axis.setAttribute('class', 'forecast-time-axis');
   svg.append(axis);
 
-  const tickTimes = [...new Set([...pool.events.map(event => event.at), latest])].sort((a, b) => a - b);
+  const tickTimes = [...new Set([pool.points[0].at, ...pool.events.map(event => event.at), latest])].sort((a, b) => a - b);
   let lastLabelX = -Infinity;
   for (const at of tickTimes) {
     const position = x(at);
+    const start = at === pool.points[0].at;
     const terminal = at === latest;
     const mark = document.createElementNS(svg.namespaceURI, 'line');
     mark.setAttribute('x1', String(position));
     mark.setAttribute('x2', String(position));
     mark.setAttribute('y1', '145');
     mark.setAttribute('y2', '154');
-    mark.setAttribute('class', terminal ? 'forecast-time-tick forecast-terminal-tick' : 'forecast-time-tick forecast-event-tick');
+    mark.setAttribute('class', terminal || start ? 'forecast-time-tick forecast-terminal-tick' : 'forecast-time-tick forecast-event-tick');
     svg.append(mark);
 
-    if (!terminal && (position - lastLabelX < 46 || plotRight - position < 38)) continue;
+    if (!terminal && !start && (position - lastLabelX < 46 || plotRight - position < 38)) continue;
     lastLabelX = position;
     const text = document.createElementNS(svg.namespaceURI, 'text');
     text.setAttribute('x', String(position));
     text.setAttribute('y', '166');
-    text.setAttribute('text-anchor', terminal ? 'end' : position < plotLeft + 24 ? 'start' : 'middle');
+    text.setAttribute('text-anchor', terminal ? 'end' : start || position < plotLeft + 24 ? 'start' : 'middle');
     text.setAttribute('class', 'forecast-time-label');
-    text.textContent = terminal ? shortCountdown(at) : `in ${shortCountdown(at)}`;
+    text.textContent = start ? 'Now' : terminal ? periodAxisLabel(pool.period) : formatClockAt(at, pool.points[0].at);
     svg.append(text);
   }
 

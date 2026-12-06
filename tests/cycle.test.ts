@@ -78,10 +78,9 @@ test('disabled accounts are excluded from forecast pool aggregation', () => {
 
 test('exhausted weekly quota locks 5-hour capacity to zero and defers recovery to weekly reset', () => {
   const now = Date.now();
-  const weeklyReset = now + 4 * 86400_000;
   const blocked = account('blocked', 'Max 5x', [
     window(300, 30, now + 2 * 60 * 60_000),
-    window(10080, 100, weeklyReset),
+    window(10080, 100, now + 4 * 60 * 60_000),
   ], { available: false, quotaBlocked: true });
   const healthy = account('healthy', 'Max 5x', [
     window(300, 20, now + 3 * 60 * 60_000),
@@ -89,10 +88,11 @@ test('exhausted weekly quota locks 5-hour capacity to zero and defers recovery t
   ]);
   const [fiveHour] = cyclePools([blocked, healthy], 'claude', now);
   assert.equal(fiveHour!.period, 300);
-  // Only healthy (80% left, half weight) is usable until 3h, then 50% until weeklyReset (4d) when blocked recovers to 100%.
+  // Fixed 5h horizon; healthy recovers at 3h, blocked stays locked past 2h until weekly resets at 4h.
   assert.equal(Math.round(fiveHour!.points[0]!.value), 40);
   assert.equal(fiveHour!.events[0]!.at, now + 3 * 60 * 60_000);
-  assert.equal(fiveHour!.events[1]!.at, weeklyReset);
+  assert.equal(fiveHour!.events[1]!.at, now + 4 * 60 * 60_000);
+  assert.equal(fiveHour!.points.at(-1)!.at, now + 300 * 60_000);
   assert.equal(Math.round(fiveHour!.points.at(-1)!.value), 100);
 });
 
