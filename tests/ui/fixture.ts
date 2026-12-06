@@ -85,6 +85,6 @@ export async function fixture(page: Page, theme = 'dark') {
     });
   }, { theme });
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Compact', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('tab', { name: 'Accounts', exact: true })).toHaveAttribute('aria-selected', 'true');
 }
 

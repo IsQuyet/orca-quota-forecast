@@ -8,20 +8,22 @@ const BAND_COLORS = ['#0a84ff', '#30d158', '#ff9f0a', '#bf5af2', '#64d2ff', '#ff
 const header = document.getElementById('header');
 const content = document.getElementById('content');
 const notice = document.getElementById('notice');
+const tabbar = document.getElementById('tabbar');
 
 let view;
 let detailKey = null;
 let selectedProvider = 'codex';
-let selectedCyclePeriod = null;
-let pageMode = 'accounts'; // 'accounts' | 'detail' | 'forecast' | 'connections'
+let pageMode = 'accounts'; // 'accounts' | 'forecast' | 'detail' | 'connections'
+let returnTab = 'accounts';
 let renderedPageMode = 'accounts';
 let focusAfterRender = null;
 let returnScroll = 0;
 let returnFocus = null;
+let hostMenuOpen = false;
 let message = '';
 let busy = false;
 let detailsLoading = false;
-let directNotice = null; // { tone: 'info' | 'success' | 'error', text: string } | null
+let directNotice = null;
 let directDraft = null;
 let confirmDeleteId = null;
 const localIntents = new Map();
@@ -53,7 +55,7 @@ function svgIcon(paths, className = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   for (const [name, value] of Object.entries({
     viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-    'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
     'aria-hidden': 'true', focusable: 'false',
   })) svg.setAttribute(name, value);
   if (className) svg.setAttribute('class', className);
@@ -65,31 +67,45 @@ function svgIcon(paths, className = '') {
   return svg;
 }
 
-function toolbarIcon(kind) {
+function icon(kind, className = '') {
   const paths = {
     refresh: ['M21 12a9 9 0 1 1-2.64-6.36', 'M21 3v6h-6'],
-    compact: ['M4 7h16', 'M4 12h16', 'M4 17h16'],
-    detailed: ['M4 4h16v6H4z', 'M4 14h16v6H4z', 'M8 7h8', 'M8 17h8'],
-    settings: [
-      'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
-      'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z',
-    ],
     chevronRight: ['M9 6l6 6-6 6'],
     chevronLeft: ['M15 6l-6 6 6 6'],
-    chart: ['M3 3v18h18', 'M7 15l4-4 3 3 5-6'],
+    chevronDown: ['M6 9l6 6 6-6'],
+    check: ['M5 12l5 5L20 7'],
+    sliders: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M2 14h4', 'M10 8h4', 'M18 16h4'],
+    accounts: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
+    forecast: ['M3 3v18h18', 'M7 15l4-4 3 3 5-6'],
   };
-  return svgIcon(paths[kind] ?? []);
+  return svgIcon(paths[kind] ?? [], className);
 }
 
 function iconButton(name, kind, action, options = {}) {
   const control = button('', action, { ...options, className: 'icon-button' });
   control.setAttribute('aria-label', name);
   control.title = name;
-  control.append(toolbarIcon(kind));
+  control.append(icon(kind));
   return control;
 }
 
-function reset(at) {
+function shortCountdown(at, now = Date.now()) {
+  const milliseconds = Math.max(0, at - now);
+  const minutes = Math.ceil(milliseconds / 60000);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
+  const days = Math.floor(hours / 24);
+  return `${days}d${hours % 24 ? ` ${hours % 24}h` : ''}`;
+}
+
+function resetShort(at) {
+  if (!Number.isFinite(at) || !Number.isFinite(new Date(at).getTime())) return null;
+  if (at <= Date.now()) return 'Reset passed';
+  return shortCountdown(at);
+}
+
+function resetDetail(at) {
   const when = humanDate(at);
   if (!when) return null;
   return at <= Date.now() ? 'Reset passed · awaiting update' : `resets ${when.startsWith('in ') ? when : `on ${when}`}`;
@@ -111,7 +127,16 @@ function checkingUsage(account) {
 }
 
 function windows(account) { return selectWindows(account); }
-function used(window) { return window?.usedPercent == null ? 'N/A' : `${Math.round(window.usedPercent)}% used`; }
+
+function remainingPercent(window) {
+  if (window?.usedPercent == null || !Number.isFinite(window.usedPercent)) return null;
+  return Math.max(0, Math.min(100, 100 - window.usedPercent));
+}
+
+function remainingText(window) {
+  const value = remainingPercent(window);
+  return value === null ? 'N/A' : `${Math.round(value)}% left`;
+}
 
 function elapsedFraction(window, now = Date.now()) {
   if (!Number.isFinite(window?.minutes) || window.minutes <= 0 || !Number.isFinite(window?.resetAt)) return null;
@@ -124,20 +149,20 @@ function elapsedFraction(window, now = Date.now()) {
 function bar(window) {
   const node = el('div', undefined, 'bar');
   node.setAttribute('role', 'meter');
-  node.setAttribute('aria-label', `${window?.label ?? 'Quota'} usage`);
+  node.setAttribute('aria-label', `${window?.label ?? 'Quota'} remaining`);
   node.setAttribute('aria-valuemin', '0');
   node.setAttribute('aria-valuemax', '100');
   const elapsed = elapsedFraction(window);
-  if (window?.usedPercent == null) {
+  const value = remainingPercent(window);
+  if (value === null) {
     node.dataset.unknown = 'true';
     node.setAttribute('aria-valuetext', 'N/A');
   } else {
-    const value = Math.max(0, Math.min(100, window.usedPercent));
     node.setAttribute('aria-valuenow', String(value));
-    node.setAttribute('aria-valuetext', `${Math.round(value)}% used${elapsed === null ? '' : `; ${Math.round(elapsed * 100)}% of the window elapsed`}`);
+    node.setAttribute('aria-valuetext', `${Math.round(value)}% remaining${elapsed === null ? '' : `; ${Math.round(elapsed * 100)}% of the window elapsed`}`);
     const fill = el('div', undefined, 'bar-fill');
     fill.style.width = `${value}%`;
-    fill.dataset.level = value >= 80 ? 'high' : value >= 50 ? 'medium' : 'low';
+    fill.dataset.level = value <= 20 ? 'low' : value <= 50 ? 'medium' : 'high';
     node.append(fill);
   }
   if (elapsed !== null) {
@@ -147,6 +172,21 @@ function bar(window) {
     node.append(marker);
   }
   return node;
+}
+
+function statusLabel(account) {
+  if (account.disabled === true) return 'Disabled';
+  if (account.disabled == null) return 'Unknown';
+  if (account.requiresSignIn) return 'Sign-in required';
+  const nonModelCooldowns = (account.cooldowns ?? []).filter(c => c.scope !== 'model');
+  if (account.quotaBlocked || nonModelCooldowns.length) {
+    const futureRetries = nonModelCooldowns.map(c => c.retryAt).filter(at => Number.isFinite(at) && at > Date.now());
+    const nearest = futureRetries.length ? Math.min(...futureRetries) : null;
+    return nearest ? `Limited · ${shortCountdown(nearest)}` : 'Limited';
+  }
+  if (!account.available) return 'Unavailable';
+  if (account.cooldowns.length) return 'Model limited';
+  return null;
 }
 
 function target(account) {
@@ -159,7 +199,7 @@ function adopt(next) {
   if (view && (next.selectedHost !== view.selectedHost || next.snapshot?.revision !== view.snapshot?.revision)) {
     hostGeneration++; detailSerial++;
     detailKey = null; returnScroll = 0; returnFocus = null; message = ''; detailsLoading = false;
-    localIntents.clear(); localMutationErrors.clear(); busy = false;
+    localIntents.clear(); localMutationErrors.clear(); busy = false; hostMenuOpen = false;
     if (pageMode === 'detail') pageMode = 'accounts';
   }
   view = next;
@@ -193,6 +233,19 @@ async function request(name, input = null, current = () => true, failed) {
   }
 }
 
+async function selectHost(id) {
+  hostMenuOpen = false;
+  if (!id || id === view?.selectedHost) { render(); return; }
+  hostGeneration++; localIntents.clear();
+  const selection = ++selectionSerial;
+  detailSerial++; detailsLoading = false;
+  detailKey = null; returnScroll = 0; message = ''; busy = true;
+  if (pageMode === 'detail') pageMode = 'accounts';
+  render();
+  await request('usage.selectHost', { id });
+  if (selection === selectionSerial) { busy = false; render(); }
+}
+
 async function refresh() {
   const generation = hostGeneration;
   busy = true; message = ''; localMutationErrors.clear(); render();
@@ -207,7 +260,9 @@ async function openAccount(account) {
   returnScroll = content.scrollTop;
   returnFocus = account.key;
   detailKey = account.key;
+  returnTab = 'accounts';
   pageMode = 'detail';
+  hostMenuOpen = false;
   message = '';
   detailsLoading = true;
   focusAfterRender = 'back';
@@ -217,15 +272,14 @@ async function openAccount(account) {
   if (generation === hostGeneration && current()) { detailsLoading = false; render(); }
 }
 
-function backToAccounts(focusKey) {
+function goBack() {
   detailSerial++;
   detailsLoading = false;
   detailKey = null;
-  pageMode = 'accounts';
+  pageMode = returnTab;
   message = '';
-  if (focusKey) focusAfterRender = focusKey;
   render();
-  if (!focusKey) {
+  if (pageMode === 'accounts') {
     content.scrollTop = returnScroll;
     const row = [...content.querySelectorAll('[data-account]')].find(node => node.dataset.account === returnFocus);
     row?.focus({ preventScroll: true });
@@ -233,86 +287,87 @@ function backToAccounts(focusKey) {
 }
 
 function openConnections() {
-  if (pageMode === 'connections') {
-    pageMode = detailKey ? 'detail' : 'accounts';
-  } else {
-    pageMode = 'connections';
-    confirmDeleteId = null;
-    directNotice = null;
-    const directProfiles = (view?.profiles ?? []).filter(p => p.transport === 'direct');
-    const selected = directProfiles.find(p => p.id === view?.selectedHost) ?? directProfiles[0];
-    if (!directDraft) {
-      directDraft = selected
-        ? { id: selected.id, label: selected.label, baseUrl: selected.baseUrl ?? '', apiKey: '' }
-        : { id: crypto.randomUUID(), label: '', baseUrl: '', apiKey: '' };
-    }
-  }
+  hostMenuOpen = false;
+  if (pageMode === 'accounts' || pageMode === 'forecast') returnTab = pageMode;
+  pageMode = 'connections';
+  confirmDeleteId = null;
+  directNotice = null;
+  const directProfiles = (view?.profiles ?? []).filter(p => p.transport === 'direct');
+  const selected = directProfiles.find(p => p.id === view?.selectedHost) ?? directProfiles[0];
+  directDraft = selected
+    ? { id: selected.id, label: selected.label, baseUrl: selected.baseUrl ?? '', apiKey: '' }
+    : { id: crypto.randomUUID(), label: '', baseUrl: '', apiKey: '' };
+  focusAfterRender = 'back';
   message = '';
   render();
 }
 
-function renderSubpageNav(title, backLabel, backTarget, trailingAction) {
-  const nav = el('div', undefined, 'subpage-nav');
-  const backBtn = button('', backTarget, { className: 'nav-back', focus: 'back' });
-  backBtn.setAttribute('aria-label', backLabel);
-  backBtn.append(toolbarIcon('chevronLeft'), el('span', backLabel));
-  nav.append(backBtn, el('span', title, 'nav-title'));
-  nav.append(trailingAction ?? el('span'));
-  return nav;
+function hostDotState() {
+  if (!view?.selectedHost) return 'idle';
+  if (view?.snapshot?.rejected || view?.snapshot?.error) return 'error';
+  if (view?.snapshot?.observedAt && !fresh()) return 'warn';
+  return 'ok';
 }
 
-function renderHeader() {
-  if (document.activeElement?.id === 'host') return;
+function renderHeader(activeAccount) {
   header.replaceChildren();
-  const titleRow = el('div', undefined, 'title-row');
-  titleRow.append(el('h1', 'CLIProxy Usage'));
-  header.append(titleRow);
 
-  const toolbar = el('div', undefined, 'toolbar');
-  const host = el('select');
-  host.id = 'host';
-  host.dataset.focus = 'host';
-  host.setAttribute('aria-label', 'Host');
-  host.title = 'Host';
-  const empty = el('option', 'Select a host…');
-  empty.value = '';
-  host.append(empty);
-  for (const profile of view?.profiles ?? []) {
-    const option = el('option', profile.label);
-    option.value = profile.id;
-    host.append(option);
-  }
-  host.value = view?.selectedHost ?? '';
-  host.addEventListener('change', async () => {
-    if (!host.value) return;
-    hostGeneration++; localIntents.clear();
-    const selection = ++selectionSerial;
-    detailSerial++; detailsLoading = false;
-    detailKey = null; returnScroll = 0; message = ''; busy = true;
-    if (pageMode === 'detail') pageMode = 'accounts';
-    const id = host.value;
-    render();
-    await request('usage.selectHost', { id });
-    if (selection === selectionSerial) { busy = false; render(); }
-  });
-  toolbar.append(host);
+  if (pageMode === 'detail' && activeAccount) {
+    const backBtn = button('', goBack, { className: 'nav-back', focus: 'back' });
+    backBtn.append(icon('chevronLeft'), el('span', 'Accounts'));
+    const start = el('div', undefined, 'nav-start');
+    start.append(backBtn);
 
-  const settingsBtn = iconButton('Connections', 'settings', openConnections, { focus: 'connections' });
-  settingsBtn.setAttribute('aria-expanded', String(pageMode === 'connections'));
-  toolbar.append(settingsBtn);
+    const center = el('div', 'Account', 'nav-center');
 
-  if (pageMode === 'accounts') {
-    const modes = el('div', undefined, 'segments');
-    modes.setAttribute('role', 'group');
-    modes.setAttribute('aria-label', 'Account list mode');
-    for (const mode of ['compact', 'detailed']) {
-      const control = iconButton(mode === 'compact' ? 'Compact' : 'Detailed', mode, () => request('usage.mode', { mode }), { focus: mode });
-      control.setAttribute('aria-pressed', String((view?.preferences.mode ?? 'compact') === mode));
-      modes.append(control);
-    }
-    toolbar.append(modes);
+    const end = el('div', undefined, 'nav-end');
+    const refreshing = checkingUsage(activeAccount);
+    const reload = iconButton('Refresh quota', 'refresh', () => refreshQuota(activeAccount), { disabled: refreshing, focus: 'refresh-quota' });
+    if (refreshing) reload.classList.add('reading');
+    reload.setAttribute('aria-busy', String(refreshing));
+    end.append(reload);
+
+    header.append(start, center, end);
+    return;
   }
 
+  if (pageMode === 'connections') {
+    const backBtn = button('', goBack, { className: 'nav-back', focus: 'back' });
+    backBtn.append(icon('chevronLeft'), el('span', 'Back'));
+    const start = el('div', undefined, 'nav-start');
+    start.append(backBtn);
+
+    const center = el('div', 'Connections', 'nav-center');
+
+    const end = el('div', undefined, 'nav-end');
+    const addBtn = button('+ New', () => {
+      directDraft = { id: crypto.randomUUID(), label: '', baseUrl: '', apiKey: '' };
+      directNotice = null;
+      confirmDeleteId = null;
+      render();
+    }, { className: 'nav-pill-btn', focus: 'new-connection' });
+    end.append(addBtn);
+
+    header.append(start, center, end);
+    return;
+  }
+
+  // Primary pages ('accounts' | 'forecast'): single clean iOS top bar
+  const start = el('div', undefined, 'nav-start');
+  const currentHost = (view?.profiles ?? []).find(p => p.id === view?.selectedHost);
+  const hostBtn = button('', () => { hostMenuOpen = !hostMenuOpen; render(); }, { className: 'host-pill', focus: 'host' });
+  hostBtn.id = 'host';
+  hostBtn.setAttribute('aria-label', 'Switch host');
+  hostBtn.setAttribute('aria-haspopup', 'menu');
+  hostBtn.setAttribute('aria-expanded', String(hostMenuOpen));
+  const dot = el('span', undefined, 'host-dot');
+  dot.dataset.state = hostDotState();
+  hostBtn.append(dot, el('span', currentHost?.label ?? 'Select Host', 'host-label'), icon('chevronDown', 'host-chevron'));
+  start.append(hostBtn);
+
+  const center = el('div', pageMode === 'forecast' ? 'Forecast' : 'Accounts', 'nav-center');
+
+  const end = el('div', undefined, 'nav-end');
   const reading = checkingAccounts() || detailsLoading || !!view?.snapshot?.loadingDetails?.length;
   const reload = iconButton('Refresh', 'refresh', refresh, { disabled: reading || !view?.selectedHost || view?.snapshot?.rejected, focus: 'refresh' });
   reload.setAttribute('aria-busy', String(reading));
@@ -321,8 +376,48 @@ function renderHeader() {
   const feedback = el('span', reading ? 'Refreshing usage…' : '', 'sr-only');
   feedback.setAttribute('role', 'status');
   reload.append(feedback);
-  toolbar.append(reload);
-  header.append(toolbar);
+  end.append(reload);
+
+  header.append(start, center, end);
+
+  if (hostMenuOpen) {
+    const menu = el('div', undefined, 'host-menu');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Hosts and connections');
+    for (const profile of view?.profiles ?? []) {
+      const selected = profile.id === view?.selectedHost;
+      const item = button('', () => selectHost(profile.id), { className: 'host-menu-item' });
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', String(selected));
+      item.append(el('span', profile.label));
+      if (selected) item.append(icon('check'));
+      menu.append(item);
+    }
+    if ((view?.profiles ?? []).length) menu.append(el('div', undefined, 'host-menu-sep'));
+    const manage = button('', openConnections, { className: 'host-menu-item' });
+    manage.setAttribute('role', 'menuitem');
+    manage.append(el('span', 'Manage Connections…'), icon('sliders'));
+    menu.append(manage);
+    header.append(menu);
+  }
+}
+
+function renderTabBar() {
+  tabbar.replaceChildren();
+  if (pageMode !== 'accounts' && pageMode !== 'forecast') return;
+  tabbar.setAttribute('role', 'tablist');
+  for (const [mode, label, kind] of [['accounts', 'Accounts', 'accounts'], ['forecast', 'Forecast', 'forecast']]) {
+    const tab = button('', () => {
+      if (pageMode === mode) return;
+      pageMode = mode;
+      hostMenuOpen = false;
+      render();
+    }, { className: 'tab-btn', focus: `tab:${mode}` });
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', String(pageMode === mode));
+    tab.append(icon(kind), el('span', label));
+    tabbar.append(tab);
+  }
 }
 
 function renderNotice() {
@@ -330,11 +425,11 @@ function renderNotice() {
   const actions = [];
   if (view?.configurationError) notice.append(el('p', view.configurationError, 'error small'));
   if (message) notice.append(el('p', message, 'error small'));
-  if (!view && !initialLoading) actions.push(button('Retry loading', () => request('usage.state')));
+  if (!view && !initialLoading) actions.push(button('Retry', () => request('usage.state')));
   if (view?.snapshot?.error) {
-    notice.append(el('p', view.snapshot.rejected ? 'Could not authenticate with this host. Check its connection settings.' : view.snapshot.error, 'error small'));
+    notice.append(el('p', view.snapshot.rejected ? 'Authentication failed. Check your connection settings.' : view.snapshot.error, 'error small'));
   } else if (view?.snapshot?.observedAt && !fresh() && !checkingAccounts()) {
-    notice.append(el('p', 'Connection data is older than 2 minutes. Refresh for latest status.', 'quiet small'));
+    notice.append(el('p', 'Data is over 2 minutes old. Tap refresh for latest.', 'quiet small'));
   }
   if (view?.snapshot?.rejected) {
     actions.push(button('Retry connection', () => request('usage.retryAuthentication', { revision: view.snapshot.revision })));
@@ -344,44 +439,6 @@ function renderNotice() {
     row.append(...actions);
     notice.append(row);
   }
-}
-
-function stateBadge(account) {
-  if (account.disabled === true) return { text: 'Disabled', tone: 'neutral' };
-  if (account.disabled == null) return { text: 'Unknown', tone: 'neutral' };
-  if (account.requiresSignIn) return { text: 'Sign-in required', tone: 'danger' };
-  if (account.quotaBlocked) return { text: 'Limit reached', tone: 'danger' };
-  if (account.cooldowns.some(c => c.scope !== 'model')) return { text: 'Cooling down', tone: 'warning' };
-  if (!account.available) return { text: 'Unavailable', tone: 'warning' };
-  if (account.cooldowns.length) return { text: 'Model limited', tone: 'warning' };
-  return null;
-}
-
-function stateText(account) {
-  return stateBadge(account)?.text ?? 'Available';
-}
-
-function quotaWindow(window) {
-  const box = el('div', undefined, 'window');
-  const line = el('div', undefined, 'row-line');
-  line.append(el('span', windowLabel(window)), el('span', used(window), 'usage'));
-  box.append(line, bar(window));
-  const meta = el('div', undefined, 'split quiet small');
-  const when = reset(window.resetAt);
-  if (when) meta.append(el('span', when));
-  if (window.usedPercent != null || window.resetAt != null) meta.append(el('span', age(window.observedAt) ?? 'Update time unknown'));
-  box.append(meta);
-  return box;
-}
-
-function countdown(at, now = Date.now()) {
-  const milliseconds = Math.max(0, at - now);
-  const minutes = Math.ceil(milliseconds / 60000);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
-  const days = Math.floor(hours / 24);
-  return `${days}d${hours % 24 ? ` ${hours % 24}h` : ''}`;
 }
 
 function renderProviderTabs(accounts) {
@@ -407,146 +464,105 @@ function renderProviderTabs(accounts) {
   return tabs;
 }
 
-function renderConnectionsPage() {
-  const page = el('section', undefined, 'connections-page');
-  const addBtn = button('+ New', () => {
-    directDraft = { id: crypto.randomUUID(), label: '', baseUrl: '', apiKey: '' };
-    directNotice = null;
-    confirmDeleteId = null;
-    render();
-  }, { className: 'nav-action', focus: 'new-connection' });
-  page.append(renderSubpageNav('Connections', 'Accounts', () => { pageMode = detailKey ? 'detail' : 'accounts'; render(); }, addBtn));
+function renderWindowRow(window, detailed = false) {
+  const row = el('div', undefined, 'window-row');
+  const top = el('div', undefined, 'window-top');
+  top.append(el('span', windowLabel(window), 'window-name'));
+  const figures = el('div', undefined, 'window-figures');
+  figures.append(el('span', remainingText(window), 'usage'));
+  if (!detailed) {
+    const shortReset = resetShort(window?.resetAt);
+    if (shortReset) figures.append(el('span', shortReset, 'window-reset'));
+  }
+  top.append(figures);
+  row.append(top, bar(window));
 
-  const profiles = view?.profiles ?? [];
-  if (profiles.length) {
-    const list = el('div', undefined, 'profile-list');
-    for (const profile of profiles) {
-      const isDirect = profile.transport === 'direct';
-      const active = isDirect && directDraft?.id === profile.id;
-      const item = el(isDirect ? 'button' : 'div', undefined, 'profile-item');
-      if (isDirect) {
-        item.type = 'button';
-        item.setAttribute('aria-current', String(active));
-        item.addEventListener('click', () => {
-          directDraft = { id: profile.id, label: profile.label, baseUrl: profile.baseUrl ?? '', apiKey: '' };
-          directNotice = null;
-          confirmDeleteId = null;
-          render();
-        });
-      }
-      const info = el('div', undefined, 'profile-item-info');
-      info.append(el('span', profile.label, 'profile-item-title'));
-      info.append(el('span', isDirect ? profile.baseUrl : 'Local CLIProxy (Orca Settings)', 'profile-item-sub'));
-      item.append(info);
-      if (isDirect) {
-        item.append(toolbarIcon('chevronRight'));
-        item.lastChild.setAttribute('class', 'chevron');
+  if (detailed) {
+    const meta = el('div', undefined, 'window-detail-meta');
+    const when = resetDetail(window.resetAt);
+    meta.append(el('span', when ?? ''));
+    if (window.usedPercent != null || window.resetAt != null) meta.append(el('span', age(window.observedAt) ?? 'Update time unknown'));
+    row.append(meta);
+  }
+  return row;
+}
+
+function renderList() {
+  if (!view) { content.append(el('div', initialLoading ? 'Loading usage…' : 'Could not load usage.', 'empty')); return; }
+  if (!view.selectedHost) {
+    const empty = el('div', undefined, 'empty');
+    empty.append(el('p', 'Select or add a host to view quota.'));
+    const btn = button('Manage Connections', openConnections, { className: 'nav-pill-btn' });
+    btn.style.marginTop = '12px';
+    empty.append(btn);
+    content.append(empty);
+    return;
+  }
+
+  const accounts = view.snapshot?.accounts ?? [];
+  content.append(renderProviderTabs(accounts));
+  if (!accounts.length) {
+    content.append(el('div', checkingAccounts() ? 'Checking accounts…' : view.snapshot?.rejected ? 'Connection paused.' : view.snapshot?.error ? 'Could not update accounts.' : fresh() ? 'No accounts on this host.' : 'No usage data yet. Tap refresh.', 'empty'));
+    return;
+  }
+
+  const entries = accounts
+    .filter(account => account.provider === selectedProvider)
+    .sort((a, b) => subscriptionLabel(a).localeCompare(subscriptionLabel(b)) || a.email.localeCompare(b.email) || a.key.localeCompare(b.key));
+  if (!entries.length) {
+    content.append(el('div', `No ${selectedProvider === 'codex' ? 'Codex' : 'Claude Code'} credentials on this host.`, 'empty'));
+    return;
+  }
+
+  const groups = new Map();
+  for (const account of entries) {
+    const plan = subscriptionLabel(account);
+    if (!groups.has(plan)) groups.set(plan, []);
+    groups.get(plan).push(account);
+  }
+
+  for (const [plan, members] of groups) {
+    const section = el('section', undefined, 'provider-section');
+    const head = el('div', undefined, 'section-head');
+    const left = el('div', undefined, 'section-head-left');
+    const mark = providerMark(selectedProvider);
+    if (mark) left.append(mark);
+    left.append(el('h2', plan));
+    const counts = el('span', fresh() ? `${members.filter(account => account.available).length}/${members.length}` : `—/${members.length}`, 'count-pill');
+    head.append(left, counts);
+    section.append(head);
+
+    const card = el('div', undefined, 'ios-group');
+    for (const account of members) {
+      const row = button('', () => openAccount(account), { className: 'account', focus: `account:${account.key}` });
+      row.dataset.account = account.key;
+      row.setAttribute('aria-label', `Open ${accountLabel(account, members)}`);
+
+      const top = el('div', undefined, 'account-head');
+      top.append(el('span', credentialLabel(account), 'email'));
+      const status = statusLabel(account);
+      if (status) top.append(el('span', status, 'badge'));
+      top.append(icon('chevronRight', 'chevron'));
+      row.append(top);
+
+      const quotaWindows = windows(account);
+      const stack = el('div', undefined, 'windows-stack');
+      if (!quotaWindows.length) {
+        stack.append(renderWindowRow({ label: 'Usage', usedPercent: null, observedAt: null, resetAt: null }));
       } else {
-        item.append(el('span', 'Local', 'badge'));
+        for (const w of quotaWindows) stack.append(renderWindowRow(w));
       }
-      list.append(item);
+      row.append(stack);
+
+      const staleWindow = quotaWindows.find(w => w?.usedPercent != null && (w.observedAt == null || w.observedAt > Date.now() || Date.now() - w.observedAt > 120000));
+      if (staleWindow) {
+        row.append(el('div', age(staleWindow.observedAt) ?? 'Update time unknown', 'stale-hint'));
+      }
+      card.append(row);
     }
-    page.append(list);
+    section.append(card);
+    content.append(section);
   }
-
-  const card = el('div', undefined, 'connection-card');
-  const directProfiles = profiles.filter(p => p.transport === 'direct');
-  const editingExisting = directProfiles.some(p => p.id === directDraft?.id);
-  card.append(el('h3', editingExisting ? 'Edit Direct CPA' : 'New Direct CPA'));
-  card.append(el('p', 'CPA Management API v8 · Public URLs require HTTPS · Keys stay in Orca Secrets.', 'quiet small'));
-
-  const form = el('form', undefined, 'connection-form');
-  const draft = directDraft ??= { id: crypto.randomUUID(), label: '', baseUrl: '', apiKey: '' };
-
-  const addField = (name, title, type, placeholder, value = '') => {
-    const field = el('div', undefined, 'connection-field');
-    const label = el('label', title, 'connection-label');
-    label.htmlFor = `direct-${name}`;
-    const input = el('input');
-    input.id = `direct-${name}`;
-    input.name = name;
-    input.type = type;
-    input.autocomplete = type === 'password' ? 'new-password' : 'off';
-    input.placeholder = placeholder;
-    input.value = value;
-    input.addEventListener('input', () => { draft[name] = input.value; });
-    field.append(label, input);
-    form.append(field);
-    return input;
-  };
-
-  const labelInput = addField('label', 'Display name', 'text', 'Optional (defaults to host)', draft.label);
-  const urlInput = addField('baseUrl', 'Service URL', 'url', 'http://127.0.0.1:8317', draft.baseUrl);
-  const keyInput = addField('apiKey', 'Management API key', 'password', editingExisting ? 'Leave blank to keep saved key' : 'Required management key', draft.apiKey);
-
-  if (directNotice) {
-    const cls = directNotice.tone === 'success' ? 'success small' : directNotice.tone === 'error' ? 'error small' : 'quiet small';
-    form.append(el('p', directNotice.text, cls));
-  }
-
-  const actions = el('div', undefined, 'connection-actions');
-  const save = button('Save & Test', () => {}, { className: 'btn-primary' });
-  save.type = 'submit';
-  actions.append(save);
-
-  if (editingExisting) {
-    const confirming = confirmDeleteId === draft.id;
-    const remove = button(confirming ? 'Tap again to remove' : 'Remove', async () => {
-      if (!confirming) {
-        confirmDeleteId = draft.id;
-        render();
-        return;
-      }
-      remove.disabled = true;
-      try {
-        const next = await window.orca.plugin.request('usage.deleteDirect', { id: draft.id }, { timeoutMs: 25000 });
-        directDraft = null;
-        confirmDeleteId = null;
-        directNotice = { tone: 'success', text: 'Direct profile removed.' };
-        adopt(next);
-      } catch (error) {
-        directNotice = { tone: 'error', text: typeof error?.message === 'string' ? error.message : 'Could not remove Direct profile.' };
-        render();
-      }
-    }, { className: 'btn-danger' });
-    actions.append(remove);
-  }
-
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!form.reportValidity()) return;
-    const input = { id: draft.id, label: String(labelInput.value), baseUrl: String(urlInput.value), apiKey: String(keyInput.value) };
-    draft.label = input.label; draft.baseUrl = input.baseUrl; draft.apiKey = input.apiKey;
-    save.disabled = true;
-    directNotice = { tone: 'info', text: 'Testing CPA connection…' };
-    render();
-    try {
-      const result = await window.orca.plugin.request('usage.configureDirect', input, { timeoutMs: 25000 });
-      if (!result || typeof result !== 'object') throw new Error('Unexpected connection test response.');
-      directNotice = {
-        tone: result.connected === true ? 'success' : 'error',
-        text: typeof result.message === 'string' ? result.message : 'Connection settings saved.',
-      };
-      if (typeof result.id === 'string') draft.id = result.id;
-      if (typeof result.label === 'string') draft.label = result.label;
-      await request('usage.state');
-      if (result.connected === true) {
-        const id = draft.id;
-        directDraft = null;
-        pageMode = 'accounts';
-        await request('usage.selectHost', { id });
-      }
-    } catch (error) {
-      directNotice = { tone: 'error', text: typeof error?.message === 'string' ? error.message : 'Could not save or test the CPA connection.' };
-    } finally {
-      render();
-    }
-  });
-
-  form.append(actions);
-  card.append(form);
-  page.append(card);
-  content.append(page);
 }
 
 function areaPath(points, segmentIndex, x, y) {
@@ -559,54 +575,42 @@ function areaPath(points, segmentIndex, x, y) {
   for (const item of bounds.slice(1)) path += ` H ${item.x} V ${item.upper}`;
   const last = bounds.at(-1);
   path += ` L ${last.x} ${last.lower}`;
-  for (let index = bounds.length - 1; index > 0; index--) path += ` H ${bounds[index - 1].x} V ${bounds[index - 1].lower}`;
+  for (let index = bounds.length - 1; index > 0; index--) path += ` V ${bounds[index - 1].lower} H ${bounds[index - 1].x}`;
   return `${path} Z`;
 }
 
-function renderQuotaForecast(accounts) {
-  const pools = cyclePools(accounts, selectedProvider);
-  const page = el('section', undefined, 'forecast-page');
-  page.append(renderSubpageNav('Quota Forecast', 'Accounts', () => backToAccounts('forecast-open')));
-  page.append(renderProviderTabs(accounts));
+function renderForecastCard(pool) {
+  const card = el('section', undefined, 'forecast-card');
+  const title = periodLabel(pool.period);
 
-  const providerAccounts = accounts.filter(account => account.provider === selectedProvider);
-  if (!providerAccounts.length) { page.append(el('p', 'No credentials for this provider.', 'empty')); content.append(page); return; }
-  if (!pools.length) { page.append(el('p', 'No current quota windows are available for a forecast.', 'empty')); content.append(page); return; }
-
-  const periodTabs = el('div', undefined, 'cycle-period-tabs');
-  periodTabs.setAttribute('role', 'tablist');
-  periodTabs.setAttribute('aria-label', 'Quota period');
-  const selected = pools.find(pool => pool.period === selectedCyclePeriod) ?? pools[0];
-  selectedCyclePeriod = selected.period;
-  for (const pool of pools) {
-    const label = periodLabel(pool.period);
-    const tab = button(label, () => { selectedCyclePeriod = pool.period; render(); }, { className: 'cycle-period-tab', focus: `cycle-period:${pool.period}` });
-    tab.setAttribute('role', 'tab');
-    tab.setAttribute('aria-selected', String(pool === selected));
-    tab.tabIndex = pool === selected ? 0 : -1;
-    periodTabs.append(tab);
-  }
-  page.append(periodTabs);
-
-  const pool = selected;
   if (!pool.points.length) {
-    const card = el('div', undefined, 'forecast-card');
-    card.append(el('p', pool.excluded ? `${pool.excluded} credentials have missing, stale, or incomplete quota observations.` : 'No upcoming reset is available in this cycle.', 'forecast-empty'));
-    page.append(card);
-    content.append(page);
-    return;
+    const head = el('div', undefined, 'forecast-card-head');
+    const left = el('div');
+    left.append(el('div', title, 'forecast-card-title'));
+    head.append(left);
+    card.append(head);
+    card.append(el('p', pool.excluded ? `${pool.excluded} credentials missing or stale quota.` : 'No upcoming reset in this cycle.', 'quiet small'));
+    return card;
   }
 
-  const card = el('div', undefined, 'forecast-card');
   const nowValue = Math.round(pool.points[0].value);
-  const hero = el('div', undefined, 'forecast-hero');
-  const heroLeft = el('div');
-  const valSpan = el('span', `${nowValue}%`, 'forecast-hero-value');
-  const unitSpan = el('span', 'available now', 'forecast-hero-unit');
-  heroLeft.append(valSpan, unitSpan);
   const nextReset = pool.events[0]?.at;
-  hero.append(heroLeft, el('span', nextReset ? `Next reset in ${countdown(nextReset)}` : `${pool.points[0].segments.length} active`, 'quiet small'));
-  card.append(hero);
+
+  const head = el('div', undefined, 'forecast-card-head');
+  const headLeft = el('div');
+  headLeft.append(el('div', title, 'forecast-card-title'));
+  headLeft.append(el('div', nextReset ? `Next reset in ${shortCountdown(nextReset)}` : `${pool.points[0].segments.length} active`, 'forecast-card-sub'));
+
+  const readout = el('div', undefined, 'forecast-readout');
+  const valueLine = el('div');
+  const valueNum = el('span', `${nowValue}%`, 'forecast-hero-value');
+  const valueUnit = el('span', 'left now', 'forecast-hero-unit');
+  valueLine.append(valueNum, valueUnit);
+  const hoverLine = el('div', '', 'forecast-hover-line');
+  readout.append(valueLine, hoverLine);
+
+  head.append(headLeft, readout);
+  card.append(head);
 
   const latest = pool.points.at(-1).at;
   const maxValue = Math.max(0, ...pool.points.map(point => point.value));
@@ -615,20 +619,17 @@ function renderQuotaForecast(accounts) {
   const scaleMax = (leading <= 1 ? 1 : leading <= 2 ? 2 : leading <= 5 ? 5 : 10) * magnitude;
   const plotLeft = 36;
   const plotRight = 350;
-  const plotTop = 14;
-  const plotBottom = 142;
+  const plotTop = 10;
+  const plotBottom = 136;
   const x = at => plotLeft + (at - pool.points[0].at) / (latest - pool.points[0].at || 1) * (plotRight - plotLeft);
   const y = value => plotBottom - Math.max(0, Math.min(scaleMax, value)) / scaleMax * (plotBottom - plotTop);
 
   const plot = el('div', undefined, 'forecast-plot');
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.classList.add('forecast-chart');
-  svg.setAttribute('viewBox', '0 0 360 178');
+  svg.setAttribute('viewBox', '0 0 360 170');
   svg.setAttribute('role', 'group');
-  svg.setAttribute('aria-label', `${periodLabel(pool.period)} total remaining capacity over time`);
-  const svgTitle = document.createElementNS(svg.namespaceURI, 'title');
-  svgTitle.textContent = `${periodLabel(pool.period)} remaining capacity; focus a band to inspect its credential`;
-  svg.append(svgTitle);
+  svg.setAttribute('aria-label', `${title} total remaining capacity over time`);
 
   for (const value of [0, scaleMax / 2, scaleMax]) {
     const py = y(value);
@@ -651,7 +652,6 @@ function renderQuotaForecast(accounts) {
 
   const series = pool.points[0].segments;
   const paths = [];
-  const legendItems = [];
   for (const [index, segment] of series.entries()) {
     const color = BAND_COLORS[index % BAND_COLORS.length];
     const area = document.createElementNS(svg.namespaceURI, 'path');
@@ -673,61 +673,58 @@ function renderQuotaForecast(accounts) {
   guide.setAttribute('visibility', 'hidden');
   svg.append(guide);
 
-  const tooltip = el('div', undefined, 'forecast-tooltip');
-  tooltip.id = 'forecast-tooltip';
-  tooltip.setAttribute('role', 'tooltip');
-  tooltip.hidden = true;
-
   const setActiveBand = key => {
     for (const area of paths) area.dataset.active = String(area.dataset.account === key);
   };
 
-  const showTooltip = (area, clientX, clientY) => {
+  const inspectAt = (accountKey, clientX) => {
     const bounds = svg.getBoundingClientRect();
-    const fraction = Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width));
+    const plotPxLeft = bounds.left + (plotLeft / 360) * bounds.width;
+    const plotPxWidth = ((plotRight - plotLeft) / 360) * bounds.width;
+    const fraction = Math.max(0, Math.min(1, (clientX - plotPxLeft) / (plotPxWidth || 1)));
     const at = pool.points[0].at + fraction * (latest - pool.points[0].at);
     const point = [...pool.points].reverse().find(item => item.at <= at) ?? pool.points[0];
-    const segment = point.segments.find(item => item.key === area.dataset.account);
-    if (!segment) return;
-    setActiveBand(segment.key);
+    const segment = (accountKey ? point.segments.find(item => item.key === accountKey) : null)
+      ?? [...point.segments].reverse().find(item => item.contribution > 0)
+      ?? point.segments[0];
+    setActiveBand(accountKey || segment?.key || '');
     guide.setAttribute('x1', String(x(at)));
     guide.setAttribute('x2', String(x(at)));
     guide.setAttribute('visibility', 'visible');
 
-    const whenLabel = at <= pool.points[0].at + 60000 ? 'Now' : `in ${countdown(at, pool.points[0].at)}`;
-    tooltip.replaceChildren(
-      el('div', `${segment.plan} · ${segment.label}`),
-      el('div', `${Math.round(segment.remainingPercent)}% remaining · Pool ${Math.round(point.value)}% (${whenLabel})`, 'quiet'),
-    );
-    tooltip.hidden = false;
-    const left = Math.max(4, Math.min(bounds.width - tooltip.offsetWidth - 4, clientX - bounds.left + 10));
-    const top = Math.max(2, Math.min(bounds.height - tooltip.offsetHeight - 4, clientY - bounds.top - tooltip.offsetHeight - 8));
-    tooltip.style.left = `${left}px`;
-    tooltip.style.top = `${top}px`;
+    const whenLabel = at <= pool.points[0].at + 60000 ? 'now' : `in ${shortCountdown(at, pool.points[0].at)}`;
+    valueNum.textContent = `${Math.round(point.value)}%`;
+    valueUnit.textContent = `left (${whenLabel})`;
+    hoverLine.textContent = segment ? `${segment.label} · ${Math.round(segment.remainingPercent)}% left` : '';
   };
 
-  const hideTooltip = () => {
-    tooltip.hidden = true;
+  const resetInspect = () => {
     guide.setAttribute('visibility', 'hidden');
     setActiveBand('');
+    valueNum.textContent = `${nowValue}%`;
+    valueUnit.textContent = 'left now';
+    hoverLine.textContent = '';
   };
 
+  svg.addEventListener('pointermove', event => {
+    const targetBand = event.target instanceof Element ? event.target.closest('.forecast-band') : null;
+    inspectAt(targetBand?.dataset?.account ?? '', event.clientX);
+  });
+  svg.addEventListener('pointerleave', resetInspect);
+
   for (const area of paths) {
-    area.setAttribute('aria-describedby', tooltip.id);
-    area.addEventListener('pointermove', event => showTooltip(area, event.clientX, event.clientY));
-    area.addEventListener('pointerleave', hideTooltip);
     area.addEventListener('focus', () => {
       const bounds = svg.getBoundingClientRect();
-      showTooltip(area, bounds.left + bounds.width * 0.5, bounds.top + 36);
+      inspectAt(area.dataset.account, bounds.left + bounds.width * 0.5);
     });
-    area.addEventListener('blur', hideTooltip);
+    area.addEventListener('blur', resetInspect);
   }
 
   const axis = document.createElementNS(svg.namespaceURI, 'line');
   axis.setAttribute('x1', String(plotLeft));
   axis.setAttribute('x2', String(plotRight));
-  axis.setAttribute('y1', '158');
-  axis.setAttribute('y2', '158');
+  axis.setAttribute('y1', '150');
+  axis.setAttribute('y2', '150');
   axis.setAttribute('class', 'forecast-time-axis');
   svg.append(axis);
 
@@ -739,8 +736,8 @@ function renderQuotaForecast(accounts) {
     const mark = document.createElementNS(svg.namespaceURI, 'line');
     mark.setAttribute('x1', String(position));
     mark.setAttribute('x2', String(position));
-    mark.setAttribute('y1', '152');
-    mark.setAttribute('y2', '162');
+    mark.setAttribute('y1', '145');
+    mark.setAttribute('y2', '154');
     mark.setAttribute('class', terminal ? 'forecast-time-tick forecast-terminal-tick' : 'forecast-time-tick forecast-event-tick');
     svg.append(mark);
 
@@ -748,16 +745,15 @@ function renderQuotaForecast(accounts) {
     lastLabelX = position;
     const text = document.createElementNS(svg.namespaceURI, 'text');
     text.setAttribute('x', String(position));
-    text.setAttribute('y', '173');
+    text.setAttribute('y', '166');
     text.setAttribute('text-anchor', terminal ? 'end' : position < plotLeft + 24 ? 'start' : 'middle');
     text.setAttribute('class', 'forecast-time-label');
-    text.textContent = terminal ? countdown(at) : `in ${countdown(at)}`;
+    text.textContent = terminal ? shortCountdown(at) : `in ${shortCountdown(at)}`;
     svg.append(text);
   }
 
-  plot.append(svg, tooltip);
+  plot.append(svg);
   card.append(plot);
-  page.append(card);
 
   const legend = el('div', undefined, 'forecast-legend');
   for (const [index, segment] of series.entries()) {
@@ -769,111 +765,39 @@ function renderQuotaForecast(accounts) {
     row.append(left, el('span', `${Math.round(segment.remainingPercent)}%`, 'forecast-legend-value'));
     row.addEventListener('pointerenter', () => setActiveBand(segment.key));
     row.addEventListener('pointerleave', () => setActiveBand(''));
-    legendItems.push(row);
     legend.append(row);
   }
-  page.append(legend);
+  card.append(legend);
 
-  if (pool.excluded) page.append(el('p', `${pool.excluded} credentials omitted: quota data is missing, stale, or capacity is unknown.`, 'forecast-empty'));
-  content.append(page);
+  if (pool.excluded) card.append(el('p', `${pool.excluded} credentials omitted (missing or stale quota).`, 'quiet small'));
+  return card;
 }
 
-function renderList() {
-  if (!view) { content.append(el('div', initialLoading ? 'Loading usage…' : 'Could not load usage.', 'empty')); return; }
-  if (!view.selectedHost) { content.append(el('div', 'Select a host to view usage.', 'empty')); return; }
+function renderForecastPage() {
+  if (!view) { content.append(el('div', initialLoading ? 'Loading forecast…' : 'Could not load usage.', 'empty')); return; }
+  if (!view.selectedHost) { content.append(el('div', 'Select a host to view forecast.', 'empty')); return; }
   const accounts = view.snapshot?.accounts ?? [];
-  content.append(renderProviderTabs(accounts));
-  if (!accounts.length) {
-    content.append(el('div', checkingAccounts() ? 'Checking accounts…' : view.snapshot?.rejected ? 'Connection paused.' : view.snapshot?.error ? 'Accounts could not be updated.' : fresh() ? 'No accounts on this host.' : 'No usage data. Refresh to try again.', 'empty'));
-    return;
-  }
+  const page = el('section', undefined, 'forecast-page');
+  page.append(renderProviderTabs(accounts));
 
-  const entries = accounts
-    .filter(account => account.provider === selectedProvider)
-    .sort((a, b) => subscriptionLabel(a).localeCompare(subscriptionLabel(b)) || a.email.localeCompare(b.email) || a.key.localeCompare(b.key));
-  if (!entries.length) {
-    content.append(el('div', `No ${selectedProvider === 'codex' ? 'Codex' : 'Claude Code'} credentials on this host.`, 'empty'));
+  const providerAccounts = accounts.filter(account => account.provider === selectedProvider);
+  if (!providerAccounts.length) {
+    page.append(el('div', 'No credentials for this provider.', 'empty'));
+    content.append(page);
     return;
   }
 
   const pools = cyclePools(accounts, selectedProvider);
-  const activePool = pools.find(p => p.points.length);
-  const forecastBtn = button('', () => { pageMode = 'forecast'; focusAfterRender = 'back'; render(); }, { className: 'forecast-entry', focus: 'forecast-open' });
-  const forecastMain = el('div', undefined, 'forecast-entry-main');
-  const forecastIcon = el('span', undefined, 'forecast-entry-icon');
-  forecastIcon.append(toolbarIcon('chart'));
-  const forecastText = el('div', undefined, 'forecast-entry-text');
-  forecastText.append(el('span', 'Quota Forecast', 'forecast-entry-title'));
-  const forecastSub = activePool
-    ? `${Math.round(activePool.points[0].value)}% ${periodLabel(activePool.period).toLowerCase()} capacity remaining`
-    : 'View capacity & reset timeline';
-  forecastText.append(el('span', forecastSub, 'forecast-entry-sub'));
-  forecastMain.append(forecastIcon, forecastText);
-  const chevron = toolbarIcon('chevronRight');
-  chevron.setAttribute('class', 'chevron');
-  forecastBtn.append(forecastMain, chevron);
-  content.append(forecastBtn);
-
-  const groups = new Map();
-  for (const account of entries) {
-    const plan = subscriptionLabel(account);
-    if (!groups.has(plan)) groups.set(plan, []);
-    groups.get(plan).push(account);
+  if (!pools.length) {
+    page.append(el('div', 'No quota windows available for forecast.', 'empty'));
+    content.append(page);
+    return;
   }
 
-  for (const [plan, members] of groups) {
-    const section = el('section', undefined, 'provider');
-    const title = el('div', undefined, 'provider-title');
-    const name = el('div', undefined, 'provider-label');
-    const mark = providerMark(selectedProvider);
-    if (mark) name.append(mark);
-    name.append(el('h2', plan));
-    const counts = el('span', fresh() ? `${members.filter(account => account.available).length}/${members.length}` : `—/${members.length}`, 'count-pill');
-    title.append(name, counts);
-    section.append(title);
-
-    const groupCard = el('div', undefined, 'ios-group');
-    for (const account of members) {
-      const displayEmail = credentialLabel(account);
-      const row = button('', () => openAccount(account), { className: 'account', focus: `account:${account.key}` });
-      row.dataset.account = account.key;
-      row.setAttribute('aria-label', `Open ${accountLabel(account, members)}`);
-
-      const top = el('div', undefined, 'row-line');
-      top.append(el('span', displayEmail, 'email'));
-      const exception = account.disabled || !account.available || account.cooldowns.length ? stateBadge(account) : null;
-      if (exception) {
-        const badge = el('span', exception.text, 'badge');
-        badge.dataset.tone = exception.tone;
-        top.append(badge);
-      }
-      const rowChevron = toolbarIcon('chevronRight');
-      rowChevron.setAttribute('class', 'chevron');
-      top.append(rowChevron);
-      row.append(top);
-
-      const quotaWindows = windows(account);
-      const detailed = view.preferences.mode === 'detailed';
-      if (!detailed || !quotaWindows.length) {
-        const quota = quotaWindows[0];
-        const line = el('div', undefined, 'row-line');
-        if (quota) line.append(el('span', windowLabel(quota), 'compact-window-tag'));
-        line.append(bar(quota), el('span', used(quota), 'usage'));
-        row.append(line);
-        const meta = [
-          reset(quota?.resetAt),
-          quota?.usedPercent != null && (quota.observedAt == null || quota.observedAt > Date.now() || Date.now() - quota.observedAt > 120000)
-            ? age(quota.observedAt) ?? 'Update time unknown'
-            : null,
-        ].filter(Boolean).join(' · ');
-        row.append(el('div', meta, 'compact-meta quiet small'));
-      }
-      if (detailed) for (const window of quotaWindows) row.append(quotaWindow(window));
-      groupCard.append(row);
-    }
-    section.append(groupCard);
-    content.append(section);
-  }
+  const stack = el('div', undefined, 'forecast-cards');
+  for (const pool of pools) stack.append(renderForecastCard(pool));
+  page.append(stack);
+  content.append(page);
 }
 
 function pair(list, label, value) {
@@ -892,7 +816,6 @@ async function refreshQuota(account) {
 
 function renderDetail(account) {
   const box = el('section', undefined, 'detail');
-  box.append(renderSubpageNav('Account', 'Accounts', () => backToAccounts()));
 
   const identityCard = el('div', undefined, 'detail-card');
   const identityTop = el('div', undefined, 'detail-identity');
@@ -914,8 +837,15 @@ function renderDetail(account) {
   const intent = local && local.identity.name === account.identity?.name && local.identity.authIndex === account.identity?.authIndex ? local : null;
   const pending = !!intent || !!account.mutation;
   const desired = intent?.disabled ?? account.mutationDisabled;
-  const state = pending ? 'Saving…' : stateBadge(account)?.text ?? '';
-  metadata.append(el('p', state, 'quiet small'));
+
+  const statusWrap = el('div', undefined, 'account-meta-status');
+  if (pending) {
+    statusWrap.append(el('span', 'Saving…', 'quiet small'));
+  } else {
+    const status = statusLabel(account);
+    if (status) statusWrap.append(el('span', status, 'badge'));
+  }
+  metadata.append(statusWrap);
 
   const row = el('div', undefined, 'switch-row');
   const label = el('label', 'Enabled');
@@ -963,24 +893,26 @@ function renderDetail(account) {
   row.append(label, toggle, progress);
   metadata.append(row);
   identityCard.append(metadata);
+
   const localErr = localMutationErrors.get(account.key);
   const matchingLocalErr = localErr && localErr.identity.name === account.identity?.name && localErr.identity.authIndex === account.identity?.authIndex
     ? localErr.message : null;
-  if (account.mutationError) identityCard.append(el('p', account.mutationError, 'account-state error small'));
-  if (matchingLocalErr) identityCard.append(el('p', matchingLocalErr, 'account-state error small'));
+  if (account.mutationError) identityCard.append(el('p', account.mutationError, 'error small'));
+  if (matchingLocalErr) identityCard.append(el('p', matchingLocalErr, 'error small'));
   box.append(identityCard);
 
   const quotaCard = el('div', undefined, 'detail-card');
-  const quotaHeader = el('div', undefined, 'section-header-row');
-  quotaHeader.append(el('h3', 'Quota'));
-  quotaHeader.append(button(checkingUsage(account) ? 'Refreshing…' : 'Refresh quota', () => refreshQuota(account), { disabled: checkingUsage(account) }));
-  quotaCard.append(quotaHeader);
-  if (account.rich?.observedAt) quotaCard.append(el('p', age(account.rich.observedAt) ?? 'Update time unknown', 'quiet small'));
+  const quotaHead = el('div', undefined, 'section-head');
+  quotaHead.style.padding = '0';
+  quotaHead.append(el('h3', 'Quota'));
+  if (account.rich?.observedAt) quotaHead.append(el('span', age(account.rich.observedAt) ?? '', 'quiet small'));
+  quotaCard.append(quotaHead);
+
   const accountWindows = windows(account);
   if (!accountWindows.length) {
-    quotaCard.append(quotaWindow({ label: 'Usage', usedPercent: null, observedAt: null, resetAt: null }));
+    quotaCard.append(renderWindowRow({ label: 'Usage', usedPercent: null, observedAt: null, resetAt: null }, true));
   } else {
-    for (const window of accountWindows) quotaCard.append(quotaWindow(window));
+    for (const w of accountWindows) quotaCard.append(renderWindowRow(w, true));
   }
   if (account.rich?.error && !checkingUsage(account)) quotaCard.append(el('p', account.rich.error, 'error small'));
   box.append(quotaCard);
@@ -1020,13 +952,143 @@ function renderDetail(account) {
   if (account.modelWindows.length) {
     const modelCard = el('div', undefined, 'detail-card');
     modelCard.append(el('h3', 'Model usage'));
-    for (const window of account.modelWindows) {
-      modelCard.append(el('p', window.model, 'quiet small'), quotaWindow(window));
+    for (const w of account.modelWindows) {
+      modelCard.append(el('p', w.model, 'quiet small'), renderWindowRow(w, true));
     }
     box.append(modelCard);
   }
 
   content.append(box);
+}
+
+function renderConnectionsPage() {
+  const page = el('section', undefined, 'connections-page');
+  const profiles = view?.profiles ?? [];
+
+  if (profiles.length) {
+    const list = el('div', undefined, 'ios-group');
+    for (const profile of profiles) {
+      const isDirect = profile.transport === 'direct';
+      const active = isDirect && directDraft?.id === profile.id;
+      const item = el(isDirect ? 'button' : 'div', undefined, 'profile-item');
+      if (isDirect) {
+        item.type = 'button';
+        item.setAttribute('aria-current', String(active));
+        item.addEventListener('click', () => {
+          directDraft = { id: profile.id, label: profile.label, baseUrl: profile.baseUrl ?? '', apiKey: '' };
+          directNotice = null;
+          confirmDeleteId = null;
+          render();
+        });
+      }
+      const info = el('div', undefined, 'profile-item-info');
+      info.append(el('span', profile.label, 'profile-item-title'));
+      info.append(el('span', isDirect ? profile.baseUrl : 'Local CLIProxy', 'profile-item-sub'));
+      item.append(info);
+      if (isDirect) item.append(icon('chevronRight', 'chevron'));
+      else item.append(el('span', 'Local', 'profile-tag'));
+      list.append(item);
+    }
+    page.append(list);
+  }
+
+  const card = el('div', undefined, 'connection-card');
+  const directProfiles = profiles.filter(p => p.transport === 'direct');
+  const editingExisting = directProfiles.some(p => p.id === directDraft?.id);
+  card.append(el('h3', editingExisting ? 'Edit Direct CPA' : 'New Direct CPA'));
+
+  const form = el('form', undefined, 'connection-form');
+  const draft = directDraft ??= { id: crypto.randomUUID(), label: '', baseUrl: '', apiKey: '' };
+
+  const addField = (name, title, type, placeholder, value = '') => {
+    const field = el('div', undefined, 'connection-field');
+    const label = el('label', title, 'connection-label');
+    label.htmlFor = `direct-${name}`;
+    const input = el('input');
+    input.id = `direct-${name}`;
+    input.name = name;
+    input.type = type;
+    input.autocomplete = type === 'password' ? 'new-password' : 'off';
+    input.placeholder = placeholder;
+    input.value = value;
+    input.addEventListener('input', () => { draft[name] = input.value; });
+    field.append(label, input);
+    form.append(field);
+    return input;
+  };
+
+  const labelInput = addField('label', 'Name', 'text', 'Optional (defaults to host)', draft.label);
+  const urlInput = addField('baseUrl', 'URL', 'url', 'http://127.0.0.1:8317', draft.baseUrl);
+  const keyInput = addField('apiKey', 'API Key', 'password', editingExisting ? 'Leave blank to keep saved key' : 'Management API key', draft.apiKey);
+
+  if (directNotice) {
+    const cls = directNotice.tone === 'success' ? 'success small' : directNotice.tone === 'error' ? 'error small' : 'quiet small';
+    form.append(el('p', directNotice.text, cls));
+  }
+
+  const actions = el('div', undefined, 'connection-actions');
+  const save = button('Save & Test', () => {}, { className: 'btn-primary' });
+  save.type = 'submit';
+  actions.append(save);
+
+  if (editingExisting) {
+    const confirming = confirmDeleteId === draft.id;
+    const remove = button(confirming ? 'Tap again to remove' : 'Remove', async () => {
+      if (!confirming) {
+        confirmDeleteId = draft.id;
+        render();
+        return;
+      }
+      remove.disabled = true;
+      try {
+        const next = await window.orca.plugin.request('usage.deleteDirect', { id: draft.id }, { timeoutMs: 25000 });
+        directDraft = null;
+        confirmDeleteId = null;
+        directNotice = { tone: 'success', text: 'Connection removed.' };
+        adopt(next);
+      } catch (error) {
+        directNotice = { tone: 'error', text: typeof error?.message === 'string' ? error.message : 'Could not remove connection.' };
+        render();
+      }
+    }, { className: 'btn-danger' });
+    actions.append(remove);
+  }
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    const input = { id: draft.id, label: String(labelInput.value), baseUrl: String(urlInput.value), apiKey: String(keyInput.value) };
+    draft.label = input.label; draft.baseUrl = input.baseUrl; draft.apiKey = input.apiKey;
+    save.disabled = true;
+    directNotice = { tone: 'info', text: 'Testing connection…' };
+    render();
+    try {
+      const result = await window.orca.plugin.request('usage.configureDirect', input, { timeoutMs: 25000 });
+      if (!result || typeof result !== 'object') throw new Error('Unexpected response.');
+      directNotice = {
+        tone: result.connected === true ? 'success' : 'error',
+        text: typeof result.message === 'string' ? result.message : 'Saved.',
+      };
+      if (typeof result.id === 'string') draft.id = result.id;
+      if (typeof result.label === 'string') draft.label = result.label;
+      await request('usage.state');
+      if (result.connected === true) {
+        const id = draft.id;
+        directDraft = null;
+        pageMode = returnTab;
+        await request('usage.selectHost', { id });
+      }
+    } catch (error) {
+      directNotice = { tone: 'error', text: typeof error?.message === 'string' ? error.message : 'Connection failed.' };
+    } finally {
+      render();
+    }
+  });
+
+  form.append(actions);
+  card.append(form);
+  page.append(card);
+  content.append(page);
 }
 
 function render(fromBackground = false) {
@@ -1044,21 +1106,39 @@ function render(fromBackground = false) {
   const focus = focusAfterRender ?? document.activeElement?.dataset?.focus;
   focusAfterRender = null;
 
-  renderHeader();
+  const activeAccount = pageMode === 'detail' && detailKey ? view?.snapshot?.accounts.find(a => a.key === detailKey) : null;
+  if (pageMode === 'detail' && !activeAccount) pageMode = 'accounts';
+
+  renderHeader(activeAccount);
   renderNotice();
+  renderTabBar();
   if (editingConnections) return;
 
   content.replaceChildren();
-  const account = pageMode === 'detail' && detailKey ? view?.snapshot?.accounts.find(a => a.key === detailKey) : null;
   if (pageMode === 'connections') renderConnectionsPage();
-  else if (account) renderDetail(account);
-  else if (pageMode === 'forecast') renderQuotaForecast(view?.snapshot?.accounts ?? []);
+  else if (activeAccount) renderDetail(activeAccount);
+  else if (pageMode === 'forecast') renderForecastPage();
   else renderList();
 
   renderedPageMode = pageMode;
   content.scrollTop = scroll;
   if (focus) [...document.querySelectorAll('[data-focus]')].find(node => node.dataset.focus === focus)?.focus({ preventScroll: true });
 }
+
+document.addEventListener('pointerdown', event => {
+  if (hostMenuOpen && !header.contains(event.target)) {
+    hostMenuOpen = false;
+    render();
+  }
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && hostMenuOpen) {
+    hostMenuOpen = false;
+    focusAfterRender = 'host';
+    render();
+  }
+});
 
 render();
 window.orca.plugin.on('usage.changed', next => {
