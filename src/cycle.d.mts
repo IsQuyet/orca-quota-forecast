@@ -16,6 +16,9 @@ export interface CycleSegment {
   plan: string;
   weight: number;
   remainingPercent: number;
+  rawRemainingPercent?: number;
+  resetAt?: number | null;
+  active?: boolean;
   contribution: number;
 }
 export interface CyclePoint { at: number; value: number; segments: CycleSegment[] }

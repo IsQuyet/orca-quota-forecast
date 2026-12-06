@@ -449,12 +449,9 @@ function renderNotice() {
   notice.replaceChildren();
   const actions = [];
   if (view?.configurationError) notice.append(el('p', view.configurationError, 'error small'));
-  if (message) notice.append(el('p', message, 'error small'));
   if (!view && !initialLoading) actions.push(button('Retry', () => request('usage.state')));
-  if (view?.snapshot?.error) {
-    notice.append(el('p', view.snapshot.rejected ? 'Authentication failed. Check your connection settings.' : view.snapshot.error, 'error small'));
-  }
   if (view?.snapshot?.rejected) {
+    notice.append(el('p', 'Authentication failed. Check your connection settings.', 'error small'));
     actions.push(button('Retry connection', () => request('usage.retryAuthentication', { revision: view.snapshot.revision })));
   }
   if (actions.length) {

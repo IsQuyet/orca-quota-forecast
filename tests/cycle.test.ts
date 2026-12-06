@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cyclePools, periodLabel, subscriptionWeight } from '../src/cycle.mjs';
 import type { Account, Window } from '../src/types.ts';
 
-const window = (minutes: number, usedPercent: number, resetAt: number): Window => ({ label: `${minutes} minutes`, minutes, usedPercent, resetAt, observedAt: Date.now() });
+const window = (minutes: number, usedPercent: number, resetAt: number, observedAt = Date.now()): Window => ({ label: `${minutes} minutes`, minutes, usedPercent, resetAt, observedAt });
 const account = (key: string, plan: string, windows: Window[], overrides: Partial<Account> = {}): Account => ({
   key, identity: { name: key, authIndex: key }, provider: 'claude', plan, email: `${key}@example.test`, name: key, status: 'active',
   available: true, disabled: false, requiresSignIn: false, unavailable: false, quotaBlocked: false, priority: null, credits: null,
@@ -22,8 +22,8 @@ test('subscription multiplier reflects provider plan capacity', () => {
 test('future forecast groups the same provider period and weights refill by subscription', () => {
   const now = Date.now();
   const accounts = [
-    account('pro', 'Pro', [window(300, 40, now + 60 * 60_000), window(10080, 50, now + 6 * 86400_000)]),
-    account('max', 'Max 20x', [window(300, 50, now + 2 * 60 * 60_000), window(10080, 80, now + 7 * 86400_000)]),
+    account('pro', 'Pro', [window(300, 40, now + 60 * 60_000, now), window(10080, 50, now + 6 * 86400_000, now)]),
+    account('max', 'Max 20x', [window(300, 50, now + 2 * 60 * 60_000, now), window(10080, 80, now + 7 * 86400_000, now)]),
   ];
   const pools = cyclePools(accounts, 'claude', now);
   assert.deepEqual(pools.map(pool => pool.period), [300, 10080]);
