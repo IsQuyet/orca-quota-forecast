@@ -152,22 +152,37 @@ test('host switch cancels old reads and late response cannot replace new host', 
   controller.dispose();
 });
 
-test('stale counts are unknown and account percentages are never aggregated', async () => {
+test('stale counts are unknown and cycle pools aggregate across subscriptions', async () => {
   const { controller } = await setup();
+  const now = Date.now();
   const snapshot = controller.view().snapshot!;
-  snapshot.accounts.push({ ...account, key: 'entry-b', email: account.email, disabled: true, available: false });
+  snapshot.observedAt = now;
+  snapshot.accounts = [
+    { ...structuredClone(account), key: 'plus', email: 'plus@example.test', plan: 'Plus', windows: [
+      { id: '5h', label: '5 hours', minutes: 300, usedPercent: 37, observedAt: now, resetAt: now + 64 * 60000 },
+      { id: '7d', label: 'Weekly', minutes: 10080, usedPercent: 20, observedAt: now, resetAt: now + 3 * 86400000 },
+    ] },
+    { ...structuredClone(account), key: 'pro', email: 'pro@example.test', plan: 'Pro 200', available: false, quotaBlocked: true, windows: [
+      { id: '5h', label: '5 hours', minutes: 300, usedPercent: 100, observedAt: now, resetAt: now + 120 * 60000 },
+      { id: '7d', label: 'Weekly', minutes: 10080, usedPercent: 10, observedAt: now, resetAt: now + 6 * 86400000 },
+    ] },
+  ];
   const prefs = { mode: 'compact' as const, selected: {} };
-  assert.match(summary('codex', snapshot, prefs, 'Local').text, /1\/2/);
-  assert.match(summary('codex', snapshot, prefs, 'Local').tooltip, /^a@example.test · N\/A$/);
-  snapshot.observedAt = Date.now() - 120001;
-  assert.equal(isFresh(snapshot), false);
-  assert.match(summary('codex', snapshot, prefs, 'Local').text, /—\/—.*Stale/);
+  const live = summary('codex', snapshot, prefs, 'Local', now);
+  assert.equal(live.text, 'Codex · 3% 5h · 1h4m');
+  assert.equal(live.tooltip, 'Codex 1/2 available · 5-hour: 3% left (+2% in 1h4m) · Weekly: 4% left · resets in 3d');
+  assert.doesNotMatch(live.tooltip, /@example\.test/);
+
+  snapshot.observedAt = now - 120001;
+  assert.equal(isFresh(snapshot, now), false);
+  assert.equal(summary('codex', snapshot, prefs, 'Local', now).text, 'Codex —/— · Stale');
+  assert.match(summary('codex', snapshot, prefs, 'Local', now).tooltip, /^Codex —\/— · Account availability is out of date\./);
   snapshot.error = 'Transport failed';
-  assert.match(summary('codex', snapshot, prefs, 'Local').text, /Unavailable/);
+  assert.equal(summary('codex', snapshot, prefs, 'Local', now).text, 'Codex —/— · Unavailable');
   controller.dispose();
 });
 
-test('Remote Claude status fits Orca tooltip limits with real metadata lengths', async () => {
+test('Remote Claude status fits Orca tooltip limits with long host and error metadata', async () => {
   const { controller } = await setup();
   try {
     const snapshot = controller.view().snapshot!;
@@ -176,16 +191,18 @@ test('Remote Claude status fits Orca tooltip limits with real metadata lengths',
     snapshot.profileId = 'remote'; snapshot.observedAt = now;
     snapshot.accounts = Array.from({ length: 5 }, (_, index) => ({ ...structuredClone(account),
       key: `entry-${index}`, provider: 'claude', email: 'a'.repeat(35), name: 'b'.repeat(56), available: false,
-      windows: [{ label: '7 days', usedPercent: 99, observedAt, resetAt: 1795143600000 }],
+      windows: [
+        { id: '5h', label: '5 hours', minutes: 300, usedPercent: 100, observedAt, resetAt: now + 3600000 },
+        { id: '7d', label: 'Weekly', minutes: 10080, usedPercent: 99, observedAt, resetAt: 1795143600000 },
+      ],
     }));
     const status = summary('claude', snapshot, { mode: 'detailed' }, 'Remote', now);
     assert.ok(status.text.length <= 64);
     assert.ok(status.tooltip.length <= 256, `Orca rejects tooltip length ${status.tooltip.length}`);
-    assert.match(status.tooltip, /^a{35} · Unavailable/);
+    assert.equal(status.tooltip, 'Claude 0/5 available · 0% left · resets in 1h · Updated 1d ago');
     snapshot.accounts[0]!.name = '🦊'.repeat(512);
     const long = summary('claude', snapshot, { mode: 'detailed' }, 'H'.repeat(100), now);
     assert.ok(long.tooltip.length <= 256);
-    assert.match(long.tooltip, /^a{35} · Unavailable/);
     assert.ok(!/[\uD800-\uDFFF]/u.test(long.tooltip));
     snapshot.error = '🦊'.repeat(200);
     const stale = summary('claude', snapshot, { mode: 'detailed' }, 'Remote', now);
@@ -194,25 +211,27 @@ test('Remote Claude status fits Orca tooltip limits with real metadata lengths',
   } finally { controller.dispose(); }
 });
 
-test('status tooltip shows account, plan, usage and reset without technical narration', async () => {
+test('status tooltip summarizes aggregate pool availability without credential emails', async () => {
   const { controller } = await setup();
   try {
     const now = Date.now(); const snapshot = controller.view().snapshot!;
     snapshot.observedAt = now;
     snapshot.accounts[0]!.plan = 'Pro 500';
-    snapshot.accounts[0]!.windows = [{ label: 'Primary', usedPercent: 24, observedAt: now, resetAt: now + 259200000 }];
-    assert.equal(summary('codex', snapshot, { mode: 'compact' }, 'Private host', now).tooltip,
-      'a@example.test · Pro 500 · 24% used · resets in 3d');
+    snapshot.accounts[0]!.windows = [{ id: 'monthly', label: 'Primary', minutes: 43200, usedPercent: 24, observedAt: now, resetAt: now + 259200000 }];
+    const ok = summary('codex', snapshot, { mode: 'compact' }, 'Private host', now);
+    assert.equal(ok.text, 'Codex · 76% 30d · 3d');
+    assert.equal(ok.tooltip, 'Codex 1/1 available · Monthly: 76% left · resets in 3d');
     snapshot.accounts[0]!.windows = [];
     const missing = summary('codex', snapshot, { mode: 'compact' }, 'Private host', now);
     assert.equal(missing.text, 'Codex 1/1 · N/A');
-    assert.equal(missing.tooltip, 'a@example.test · Pro 500 · N/A');
+    assert.equal(missing.tooltip, 'Codex 1/1 available · N/A');
     const empty = summary('claude', snapshot, { mode: 'compact' }, 'Private host', now);
     assert.equal(empty.text, 'Claude 0/0 · N/A');
+    assert.equal(empty.tooltip, 'Claude 0/0 · N/A');
   } finally { controller.dispose(); }
 });
 
-test('status keeps old usage and passed reset honest with concise warnings', async () => {
+test('status keeps old fallback usage and passed reset honest with concise warnings', async () => {
   const { controller } = await setup();
   try {
     const now = Date.now(); const snapshot = controller.view().snapshot!;
@@ -220,8 +239,8 @@ test('status keeps old usage and passed reset honest with concise warnings', asy
     snapshot.accounts[0]!.windows = [{ label: 'Weekly', usedPercent: 99, observedAt: now - 259200000, resetAt: now - 1 }];
     const prefs = { mode: 'compact' as const, selected: {} };
     const old = summary('codex', snapshot, prefs, 'Private host', now);
-    assert.match(old.text, /99% used.*Updated 3d ago.*reset passed/);
-    assert.match(old.tooltip, /99% used.*reset passed.*Updated 3d ago/);
+    assert.equal(old.text, 'Codex · 1% · reset passed');
+    assert.match(old.tooltip, /1% left · reset passed · Updated 3d ago/);
     assert.doesNotMatch(old.tooltip, /\.json|observed|deterministic|routing|credential|\d{4}-\d\d-\d\dT/);
     snapshot.rejected = true; snapshot.error = 'Management authentication rejected';
     const rejected = summary('codex', snapshot, prefs, 'Private host', now);
@@ -250,9 +269,8 @@ test('long account metadata cannot hide stale, passed-reset or failure warnings'
         const value = summary('codex', snapshot, { mode: 'compact' }, 'Private host', now);
         assert.ok(value.tooltip.length <= 256);
         assert.ok(!/[\uD800-\uDFFF]/u.test(value.tooltip));
-        assert.match(value.tooltip, /99% used.*reset passed.*Updated 3d ago/);
-        assert.match(value.tooltip, /99% used/);
-        assert.doesNotMatch(value.tooltip, /Account [0-9]+/);
+        assert.match(value.tooltip, /1% left · reset passed · Updated 3d ago/);
+        assert.doesNotMatch(value.tooltip, /Account [0-9]+|@example\.test/);
         if (rejected) assert.match(value.tooltip, /Could not authenticate/);
         else if (error) {
           assert.match(value.tooltip, /Could not update usage/);
@@ -263,133 +281,40 @@ test('long account metadata cannot hide stale, passed-reset or failure warnings'
   } finally { controller.dispose(); }
 });
 
-test('missing-email filenames never become status account labels and legacy duplicate selection is ignored', async () => {
-  const { controller } = await setup();
-  try {
-    const snapshot = controller.view().snapshot!;
-    snapshot.accounts[0]!.email = account.name;
-    const prefs = { mode: 'compact' as const, selected: {} as Record<string, string> };
-    assert.equal(summary('codex', snapshot, prefs, 'Private host').tooltip, 'Credential identity unavailable · N/A');
-    snapshot.accounts[0]!.email = 'Unnamed credential'; snapshot.accounts[0]!.name = null;
-    assert.equal(summary('codex', snapshot, prefs, 'Private host').tooltip, 'Credential identity unavailable · N/A');
-    snapshot.accounts = [structuredClone(account), { ...structuredClone(account), key: 'entry-b' }];
-    prefs.selected['local:codex'] = 'entry-b';
-    assert.equal(summary('codex', snapshot, prefs, 'Private host').tooltip, 'a@example.test · N/A');
-  } finally { controller.dispose(); }
-});
-
-test('Claude 1/5 defaults to the sole available 22% account instead of an exhausted 100% entry', async () => {
+test('weighted Claude cycle pool aggregates available and quota-blocked accounts accurately', async () => {
   const { controller } = await setup();
   try {
     const now = Date.now(); const snapshot = controller.view().snapshot!; snapshot.observedAt = now;
     snapshot.accounts = Array.from({ length: 5 }, (_, index) => ({ ...structuredClone(account), provider: 'claude', key: `entry-${index}`,
-      email: `account-${index}@example.test`, available: index === 4, quotaBlocked: index !== 4,
-      windows: [{ label: 'Weekly', usedPercent: index === 4 ? 22 : 100, resetAt: now + 259200000, observedAt: index === 4 ? now : now - 432000000 }] }));
+      email: `account-${index}@example.test`, plan: 'Pro', available: index === 4, quotaBlocked: index !== 4,
+      windows: [{ id: '7d', label: 'Weekly', minutes: 10080, usedPercent: index === 4 ? 22 : 100, resetAt: now + 259200000, observedAt: index === 4 ? now : now - 120000 }] }));
     const preferences = { mode: 'compact' as const, selected: {} as Record<string, string> };
-    let value = summary('claude', snapshot, preferences, 'Private host', now);
-    assert.equal(value.text, 'Claude 1/5 · 22% used · 3d');
-    assert.match(value.tooltip, /^account-4@example.test/);
-    assert.doesNotMatch(value.tooltip, /stale|100%/);
-    assert.deepEqual(preferences.selected, {});
-    snapshot.accounts[3]!.available = true; snapshot.accounts[3]!.quotaBlocked = false;
-    snapshot.accounts[4]!.priority = 100;
-    value = summary('claude', snapshot, preferences, 'Private host', now);
-    assert.match(value.tooltip, /^account-4@example.test/);
-    preferences.selected['local:claude'] = 'removed-entry';
-    assert.match(summary('claude', snapshot, preferences, 'Private host', now).tooltip, /^account-4@example.test/);
+    const value = summary('claude', snapshot, preferences, 'Private host', now);
+    // 1/5 active at 78% remaining -> 16% of total pool left; all 5 accounts reset in 3d
+    assert.equal(value.text, 'Claude · 16% 7d · 3d');
+    assert.match(value.tooltip, /^Claude 1\/5 available · Weekly: 16% left/);
+    assert.doesNotMatch(value.tooltip, /@example\.test/);
     snapshot.observedAt = now - 120001;
-    assert.match(summary('claude', snapshot, preferences, 'Private host', now).text, /^Claude —\/— · Stale/);
+    assert.equal(summary('claude', snapshot, preferences, 'Private host', now).text, 'Claude —/— · Stale');
   } finally { controller.dispose(); }
 });
 
-test('Codex 2/2 shows the fresh 26% Weekly account instead of the first available account with no usage data', async () => {
+test('shortest cycle period wins status text while multi-period breakdown appears in tooltip', async () => {
   const { controller } = await setup();
   try {
     const now = Date.now(); const snapshot = controller.view().snapshot!; snapshot.observedAt = now;
     snapshot.accounts = [
-      { ...structuredClone(account), key: 'a', email: 'account@organization-1.example.test', windows: [] },
-      { ...structuredClone(account), key: 'b', email: 'account@organization-2.example.test', windows: [{ label: 'Weekly', minutes: 10080, usedPercent: 26, observedAt: now, resetAt: now + 259200000 }] },
+      { ...structuredClone(account), key: 'a', email: 'account@organization-1.example.test', plan: 'Team', windows: [
+        { id: '7d', label: 'Weekly', minutes: 10080, usedPercent: 26, observedAt: now, resetAt: now + 259200000 },
+      ] },
+      { ...structuredClone(account), key: 'b', email: 'account@organization-2.example.test', plan: 'Team', windows: [
+        { id: '5h', label: '5 hours', minutes: 300, usedPercent: 50, observedAt: now, resetAt: now + 2 * 3600000 },
+        { id: '7d', label: 'Weekly', minutes: 10080, usedPercent: 26, observedAt: now, resetAt: now + 259200000 },
+      ] },
     ];
-    const preferences = { mode: 'detailed' as const, selected: {} };
-    const value = summary('codex', snapshot, preferences, 'Private host', now);
-    assert.equal(value.text, 'Codex 2/2 · 26% used · 3d');
-    assert.equal(value.tooltip, 'account@organization-2.example.test · 26% used · resets in 3d');
-    assert.deepEqual(preferences.selected, {});
-  } finally { controller.dispose(); }
-});
-
-test('automatic usage prefers fresh then stale then unknown, treats zero as known, and ignores obsolete unknown choice', async () => {
-  const { controller } = await setup();
-  try {
-    const now = Date.now(); const snapshot = controller.view().snapshot!; snapshot.observedAt = now;
-    const unknown = { ...structuredClone(account), key: 'a', email: 'unknown@example.test' };
-    const stale = { ...structuredClone(account), key: 'b', email: 'stale@example.test', windows: [{ label: 'Weekly', usedPercent: 70, observedAt: now - 120001, resetAt: null }] };
-    const fresh = { ...structuredClone(account), key: 'c', email: 'fresh@example.test', windows: [{ label: 'Weekly', usedPercent: 0, observedAt: now - 120000, resetAt: null }] };
-    snapshot.accounts = [fresh, stale, unknown];
-    const preferences = { mode: 'compact' as const, selected: {} as Record<string, string> };
-    let value = summary('codex', snapshot, preferences, 'Private host', now);
-    assert.equal(value.text, 'Codex 3/3 · 0% used');
-    assert.match(value.tooltip, /^fresh@example.test/);
-    preferences.selected['local:codex'] = 'a';
-    assert.match(summary('codex', snapshot, preferences, 'Private host', now).tooltip, /^fresh@example.test · 0% used/);
-    preferences.selected['local:codex'] = 'missing';
-    fresh.windows[0]!.observedAt = now + 1;
-    value = summary('codex', snapshot, preferences, 'Private host', now);
-    assert.match(value.tooltip, /^stale@example.test · 70% used · Updated 2m ago/);
-    stale.windows[0]!.observedAt = now;
-    fresh.windows[0]!.observedAt = now;
-    assert.match(summary('codex', snapshot, preferences, 'Private host', now).tooltip, /^stale@example.test/);
-    stale.windows = []; fresh.windows = [];
-    assert.match(summary('codex', snapshot, preferences, 'Private host', now).tooltip, /^unknown@example.test/);
-    assert.deepEqual(snapshot.accounts.map(a => a.key), ['c', 'b', 'a']);
-    assert.equal(preferences.selected['local:codex'], 'missing');
-  } finally { controller.dispose(); }
-});
-
-test('quota quality uses the displayed merged window and cannot promote an unavailable account', async () => {
-  const { controller } = await setup();
-  try {
-    const now = Date.now(); const snapshot = controller.view().snapshot!; snapshot.observedAt = now;
-    const window = { id: 'weekly', label: 'Weekly', usedPercent: 26, observedAt: now, resetAt: null };
-    snapshot.accounts = [
-      { ...structuredClone(account), key: 'a', email: 'blocked@example.test', available: false, disabled: true, windows: [window] },
-      { ...structuredClone(account), key: 'b', email: 'unknown@example.test', windows: [{ ...window, usedPercent: null }, { ...window, id: 'review', label: 'Code review' }] },
-      { ...structuredClone(account), key: 'c', email: 'known@example.test', windows: [window] },
-    ];
-    const preferences = { mode: 'compact' as const, selected: {} };
-    assert.match(summary('codex', snapshot, preferences, 'Private host', now).tooltip, /^known@example.test · 26% used/);
-    snapshot.accounts[1]!.windows = [{ ...window, id: 'model', model: 'Model A' }, { ...window, usedPercent: null }];
-    assert.match(summary('codex', snapshot, preferences, 'Private host', now).tooltip, /^known@example.test/);
-    snapshot.accounts[1]!.rich = { observedAt: now, windows: [{ ...window, observedAt: now - 120001, usedPercent: 100 }] };
-    snapshot.accounts[1]!.windows = [{ ...window, usedPercent: 0 }];
-    assert.match(summary('codex', snapshot, preferences, 'Private host', now).tooltip, /^unknown@example.test · 0% used$/);
-    snapshot.accounts[1]!.windows = []; delete snapshot.accounts[1]!.rich;
-    snapshot.accounts[2]!.available = false;
-    assert.equal(summary('codex', snapshot, preferences, 'Private host', now).tooltip, 'unknown@example.test · N/A');
-    snapshot.accounts[1]!.available = false;
-    assert.match(summary('codex', snapshot, preferences, 'Private host', now).tooltip, /^blocked@example.test · Disabled/);
-    snapshot.accounts[0]!.windows = [];
-    assert.equal(summary('codex', snapshot, preferences, 'Private host', now).tooltip, 'blocked@example.test · Disabled · N/A');
-  } finally { controller.dispose(); }
-});
-
-test('obsolete unavailable status selection is ignored and zero-available fallback explains its state', async () => {
-  const { controller } = await setup();
-  try {
-    const now = Date.now(); const snapshot = controller.view().snapshot!; snapshot.observedAt = now;
-    snapshot.accounts = [
-      { ...structuredClone(account), key: 'a', available: false, quotaBlocked: true, windows: [{ label: 'Weekly', usedPercent: 100, observedAt: now, resetAt: now + 259200000 }] },
-      { ...structuredClone(account), key: 'b', available: true, windows: [{ label: 'Weekly', usedPercent: 22, observedAt: now, resetAt: now + 259200000 }] },
-    ];
-    const explicit = { mode: 'compact' as const, selected: { 'local:codex': 'a' } };
-    const value = summary('codex', snapshot, explicit, 'Private host', now);
-    assert.match(value.text, /1\/2 · 22% used/);
-    assert.doesNotMatch(value.tooltip, /Limit reached|100%/);
-    assert.equal(explicit.selected['local:codex'], 'a');
-    snapshot.accounts[1]!.available = false; snapshot.accounts[1]!.disabled = true;
-    const fallback = summary('codex', snapshot, { mode: 'compact' }, 'Private host', now);
-    assert.match(fallback.text, /0\/2 · 100% used/);
-    assert.match(fallback.tooltip, /a@example\.test.*Limit reached/);
+    const value = summary('codex', snapshot, { mode: 'detailed' }, 'Private host', now);
+    assert.equal(value.text, 'Codex · 50% 5h · 2h');
+    assert.equal(value.tooltip, 'Codex 2/2 available · 5-hour: 50% left · resets in 2h · Weekly: 74% left (+26% in 3d)');
   } finally { controller.dispose(); }
 });
 
@@ -703,7 +628,8 @@ test('three-minute quota age is neutral while unknown times and failed updates r
     snapshot.accounts[0]!.windows = [{ label: 'Weekly', usedPercent: 31, observedAt: now - 180000, resetAt: now + 259200000 }];
     const value = summary('codex', snapshot, { mode: 'compact' }, 'Local', now);
     assert.doesNotMatch(value.text + value.tooltip, /stale/i);
-    assert.match(value.text, /31% used.*Updated 3m ago/);
+    assert.equal(value.text, 'Codex · 69% · 3d');
+    assert.match(value.tooltip, /69% left · resets in 3d · Updated 3m ago/);
     for (const observedAt of [null, now + 1]) {
       snapshot.accounts[0]!.windows[0]!.observedAt = observedAt;
       assert.match(summary('codex', snapshot, { mode: 'compact' }, 'Local', now).tooltip, /Update time unknown/);
@@ -812,8 +738,8 @@ test('unavailable quota status stays N/A while account loading and zero remain d
       const value = summary('codex', snapshot, { mode: 'compact' }, 'Fixture', now);
       assert.equal(value.text, 'Codex 1/1 · N/A'); assert.match(value.tooltip, / · N\/A$/);
     }
-    snapshot.accounts[0]!.windows = [{ label: 'Weekly', usedPercent: 0, resetAt: null, observedAt: now }];
-    assert.match(summary('codex', snapshot, { mode: 'compact' }, 'Fixture', now).text, /0% used/);
+    snapshot.accounts[0]!.windows = [{ id: '7d', label: 'Weekly', minutes: 10080, usedPercent: 0, resetAt: null, observedAt: now }];
+    assert.equal(summary('codex', snapshot, { mode: 'compact' }, 'Fixture', now).text, 'Codex · 100% 7d');
     snapshot.observedAt = null; snapshot.readState = 'loading';
     assert.equal(summary('codex', snapshot, { mode: 'compact' }, 'Fixture', now).text, 'Codex · Checking…');
   } finally { controller.dispose(); }
