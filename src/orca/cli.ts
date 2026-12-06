@@ -71,7 +71,6 @@ const WORKSPACE_HINT = 'Open or switch to a project workspace first to show the 
 export async function openUsagePanel(
   log: (message: string) => void,
   override?: string,
-  notify?: (title: string, body: string) => Promise<boolean>,
 ): Promise<string> {
   log('CLIProxy Usage open: started');
   try {
@@ -103,9 +102,6 @@ export async function openUsagePanel(
     ];
     log(`CLIProxy Usage open: failed ${fields.join(' ')}`);
     if (isWorkspaceMissingRefusal(failure)) {
-      if (notify && await notify('CLIProxy Usage', WORKSPACE_HINT).catch(() => false)) {
-        return WORKSPACE_HINT;
-      }
       throw new Error(WORKSPACE_HINT);
     }
     throw new Error(failure?.stage === 'cli-missing'

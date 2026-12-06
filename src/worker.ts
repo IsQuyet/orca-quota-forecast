@@ -9,7 +9,6 @@ import { directErrorMessage, DirectFailure } from './cpa/errors.ts';
 import { directSecretKey, canonicalBaseUrl } from './cpa/profile.ts';
 import { runDirect, testDirectConnection } from './cpa/index.ts';
 import { summary } from './summary.ts';
-import { cyclePools, periodLabel } from './cycle.mjs';
 import type { Store } from './types.ts';
 import { toJson } from './json.mjs';
 
@@ -51,17 +50,6 @@ export default async function activate(orca: OrcaWorkerApi) {
   await controller.initialize();
   const configuredCliPath = await orca.settings.get('orcaPath');
   cliPathOverride = typeof configuredCliPath === 'string' && configuredCliPath.trim() ? configuredCliPath : undefined;
-  const notify = async (title: string, body: string): Promise<boolean> => {
-    if (!orca.host.has('notifications.show')) return false;
-    try {
-      const result = await orca.host.call('notifications.show', { title, body });
-      return result.delivered;
-    } catch {
-      return false;
-    }
-  };
-  const lastAlertKey = new Map<string, string>();
-  const lastPoolValues = new Map<string, number>();
   let updateTail = Promise.resolve();
   const update = () => {
     updateTail = updateTail.then(async () => {
@@ -72,35 +60,6 @@ export default async function activate(orca: OrcaWorkerApi) {
           const status = summary(provider, view.snapshot, view.preferences, host);
           await orca.host.call('statusBar.update', { id: provider, ...status });
         } catch { orca.log(`Could not update CLIProxy Usage ${provider} status`); }
-      }
-      if (view.selectedHost && view.snapshot) {
-        const snapshot = view.snapshot;
-        const alertKey = snapshot.rejected ? 'rejected' : (snapshot.error ?? '');
-        if (!alertKey) {
-          lastAlertKey.delete(view.selectedHost);
-        } else if (lastAlertKey.get(view.selectedHost) !== alertKey) {
-          lastAlertKey.set(view.selectedHost, alertKey);
-          void notify(
-            `CLIProxy Usage · ${host}`,
-            snapshot.rejected ? 'Management authentication failed. Check connection settings.' : alertKey,
-          );
-        }
-        if (!snapshot.rejected) {
-          for (const provider of ['codex', 'claude', 'antigravity'] as const) {
-            const label = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : 'Antigravity';
-            for (const pool of cyclePools(snapshot.accounts, provider)) {
-              if (!pool.points.length) continue;
-              const current = Math.round(pool.points[0]!.value);
-              const poolKey = `${view.selectedHost}:${provider}:${pool.group ?? ''}:${pool.period}`;
-              const previous = lastPoolValues.get(poolKey);
-              lastPoolValues.set(poolKey, current);
-              if (previous !== undefined && previous <= 0 && current > 0) {
-                const cycleName = pool.group ? `${pool.group} · ${periodLabel(pool.period)}` : periodLabel(pool.period);
-                void notify(`CLIProxy Usage · ${label}`, `${cycleName} quota is available again (${current}% left).`);
-              }
-            }
-          }
-        }
       }
       orca.panels.post('usage.changed', toJson({ version: view.version }));
     }).catch(() => { orca.log('Could not publish CLIProxy Usage state'); });
@@ -223,7 +182,7 @@ export default async function activate(orca: OrcaWorkerApi) {
       orca.panels.post('usage.provider', { provider });
     }
     try {
-      return await openUsagePanel(message => orca.log(message), cliPathOverride, notify);
+      return await openUsagePanel(message => orca.log(message), cliPathOverride);
     } catch (error) {
       pendingProvider = null;
       throw error;

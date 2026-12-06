@@ -68,16 +68,6 @@ test('CLI refusal code is logged without copying its message and gives a workspa
       assert.ok(worker.logs.includes(`CLIProxy Usage open: failed stage=cli-refusal operation=open cliCode=${cliCode} cliDetail="${expectedLogDetail}"`));
       assert.ok(!worker.logs.join(' ').includes('C:\\private\\project'));
     });
-
-    await withOpenCommand(t, {
-      error: Object.assign(new Error('private cli details'), { code: 1 }),
-      stdout: JSON.stringify({ ok: false, error: { code: cliCode, message } }),
-    }, async (worker, host) => {
-      const notices: unknown[] = [];
-      host.respond('notifications.show', (params: unknown) => { notices.push(params); return { delivered: true }; });
-      assert.equal(await worker.command('usage.open'), 'Open or switch to a project workspace first to show the CLIProxy Usage panel.');
-      assert.equal(notices.length, 1);
-    }, 'local.cliproxy-usage', undefined, { capabilities: ['storage:own', 'settings:own', 'notifications:show'] });
   }
 });
 
@@ -168,7 +158,7 @@ test('Orca worker bridge collects and verifies Enabled through Direct CPA and Lo
   const parsed = parseProfiles(profilesJson)[0]!;
   if (parsed.transport !== 'direct') throw new Error('expected direct');
   const host = mockHost({
-    capabilities: ['storage:own', 'settings:own', 'secrets:own', 'notifications:show'],
+    capabilities: ['storage:own', 'settings:own', 'secrets:own'],
     settings: { profiles: profilesJson },
     secrets: { [directSecretKey(parsed)]: 'test-secret' },
   });
@@ -287,59 +277,6 @@ test('fallback plugin discovery opens non-local cliproxy-usage key when local op
   }, async worker => {
     await assert.rejects(worker.command('usage.open'), /Could not open CLIProxy Usage panel/);
   }, 'local.cliproxy-usage', []);
-});
-
-test('worker sends debounced desktop notifications on host errors and pool quota restoration', async t => {
-  let mode: 'exhausted' | 'restored' | 'error' = 'exhausted';
-  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (mode === 'error') return new Response(JSON.stringify({ error: 'bad auth' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
-    if (url.endsWith('/credentials')) {
-      return new Response(JSON.stringify({ files: [{ id: 'a', auth_index: 'auth-1', name: 'a.json', provider: 'codex', status: 'active', disabled: false }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    if (url.endsWith('/requests/api-call')) {
-      const used = mode === 'exhausted' ? 100 : 20;
-      return new Response(JSON.stringify({
-        status_code: 200,
-        body: JSON.stringify({
-          plan_type: 'pro',
-          rate_limit: { primary_window: { used_percent: used, reset_at: Math.floor((Date.now() + 7200_000) / 1000), limit_window_seconds: 18000 } },
-        }),
-      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    return new Response(JSON.stringify({ credits: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  });
-  const notices: { title: string; body?: string }[] = [];
-  const host = mockHost({
-    capabilities: ['storage:own', 'settings:own', 'secrets:own', 'notifications:show'],
-    settings: { profiles: '[]' },
-    results: { 'secrets.protection': { status: 'os-keyring' } },
-  });
-  host.respond('notifications.show', (params: unknown) => {
-    notices.push(params as { title: string; body?: string });
-    return { delivered: true };
-  });
-  const worker = await mountWorker(workerModule, { host });
-  try {
-    await worker.request('usage.configureDirect', { id: 'remote', label: 'Remote CPA', baseUrl: 'https://cpa.example.test', apiKey: 'test-key', saveOnly: true });
-    await worker.request('usage.selectHost', { id: 'remote' });
-    await new Promise(resolve => setTimeout(resolve, 20));
-    assert.equal(notices.length, 0);
-
-    mode = 'restored';
-    await worker.request('usage.refresh');
-    await new Promise(resolve => setTimeout(resolve, 20));
-    assert.ok(notices.some(n => /5-hour quota is available again \(80% left\)\./.test(n.body ?? '')));
-
-    const countBeforeError = notices.length;
-    mode = 'error';
-    await worker.request('usage.refresh');
-    await new Promise(resolve => setTimeout(resolve, 20));
-    assert.equal(notices.length, countBeforeError + 1);
-    assert.match(notices.at(-1)?.body ?? '', /authentication failed/i);
-  } finally {
-    await worker.deactivate();
-  }
 });
 
 test('usage.openClaude and usage.openCodex deliver targetProvider to new and open panels', async t => {

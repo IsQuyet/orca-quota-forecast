@@ -20,9 +20,6 @@
     },
     {
       "kind": "secrets:own"
-    },
-    {
-      "kind": "notifications:show"
     }
   ],
   "contributes": {
