@@ -448,16 +448,30 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
     host.push({ ...state, targetProvider: 'antigravity' });
   });
 
-  // All 3 provider tabs must align on a single row at 297px without wrapping, overflowing, or clipping labels.
-  const tabRects = await page.locator('.provider-tab').evaluateAll(nodes => nodes.map(n => ({ top: n.getBoundingClientRect().top, scrollW: n.scrollWidth, clientW: n.clientWidth, text: n.textContent })));
+  // All 3 provider tabs must align on a single row with equal column widths at 297px and show icon + count cleanly without clipping.
+  const tabRects = await page.locator('.provider-tab').evaluateAll(nodes => nodes.map(n => {
+    const r = n.getBoundingClientRect();
+    return { top: r.top, width: r.width, scrollW: n.scrollWidth, clientW: n.clientWidth, text: (n as HTMLElement).innerText.replace(/\s+/g, ' ').trim(), title: n.getAttribute('title') };
+  }));
   expect(tabRects.length).toBe(3);
   expect(Math.max(...tabRects.map(r => r.top)) - Math.min(...tabRects.map(r => r.top))).toBeLessThan(4);
-  expect(tabRects.map(r => r.text)).toContain('Antigravity · 1');
+  expect(Math.max(...tabRects.map(r => r.width)) - Math.min(...tabRects.map(r => r.width))).toBeLessThan(1.5);
+  expect(tabRects.map(r => r.title)).toContain('Antigravity · 1');
+  expect(tabRects.map(r => r.text)).toEqual(['12', '8', '1']);
   for (const r of tabRects) expect(r.scrollW).toBeLessThanOrEqual(r.clientW + 1);
   const agyLoaded = await page.locator('.provider-tab img.provider-mark').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0);
   expect(agyLoaded).toBe(true);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+  const mainScrollbarWidth = await page.locator('main').evaluate(el => getComputedStyle(el).scrollbarWidth);
+  expect(mainScrollbarWidth).toBe('none');
+
+  // Widening past the container threshold restores full provider names while preserving equal tab widths.
+  await page.setViewportSize({ width: 440, height: 700 });
+  const wideRects = await page.locator('.provider-tab').evaluateAll(nodes => nodes.map(n => ({ width: n.getBoundingClientRect().width, text: (n as HTMLElement).innerText.replace(/\s+/g, ' ').trim() })));
+  expect(Math.max(...wideRects.map(r => r.width)) - Math.min(...wideRects.map(r => r.width))).toBeLessThan(1.5);
+  expect(wideRects.map(r => r.text)).toContain('Antigravity · 1');
+  await page.setViewportSize({ width: 297, height: 700 });
 
   await expect(page.locator('.account')).toContainText('Gemini Models · 5-hour');
   await expect(page.locator('.account')).toContainText('Claude & GPT · 5-hour');
@@ -466,6 +480,27 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
   await expect(page.locator('.forecast-card-title')).toHaveCount(2);
   await expect(page.locator('.forecast-card-title').nth(0)).toHaveText('Claude & GPT · 5-hour');
   await expect(page.locator('.forecast-card-title').nth(1)).toHaveText('Gemini Models · 5-hour');
+});
+
+test('plan subscription pills wrap cleanly across rows at narrow widths', async ({ page }) => {
+  await page.setViewportSize({ width: 297, height: 700 });
+  await fixture(page);
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state');
+    state.snapshot.accounts = ['Free', 'Plus', 'Pro 200', 'Team', 'Enterprise'].map((plan, i) => ({
+      ...state.snapshot.accounts[0],
+      key: `p-${i}`,
+      identity: { name: `codex:p-${i}`, authIndex: `p-${i}` },
+      provider: 'codex',
+      plan,
+      email: `u${i}@example.test`,
+    }));
+    host.push({ ...state, targetProvider: 'codex' });
+  });
+  const pillTops = await page.locator('#subnav .plan-pill').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().top));
+  expect(Math.max(...pillTops) - Math.min(...pillTops)).toBeGreaterThan(10);
+  const containerScroll = await page.locator('#subnav .plan-pills').evaluate(el => ({ scrollW: el.scrollWidth, clientW: el.clientWidth }));
+  expect(containerScroll.scrollW).toBeLessThanOrEqual(containerScroll.clientW + 1);
 });
 
 test('Connections opens clickable Local settings and toggles includeLocal cleanly', async ({ page }) => {

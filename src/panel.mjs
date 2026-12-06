@@ -494,12 +494,17 @@ function renderProviderTabs(accounts) {
     const entries = accounts.filter(account => account.provider === provider);
     const visibleName = providerDisplayName(provider);
     const title = `${visibleName} credentials`;
-    const tab = button(`${visibleName} · ${entries.length}`, () => { userSelectedProvider = true; selectedProvider = provider; selectedPlan = null; render(); }, { className: 'provider-tab', focus: `provider:${provider}` });
+    const tab = button('', () => { userSelectedProvider = true; selectedProvider = provider; selectedPlan = null; render(); }, { className: 'provider-tab', focus: `provider:${provider}` });
     const mark = providerMark(provider);
-    if (mark) tab.prepend(mark);
+    if (mark) tab.append(mark);
+    tab.append(
+      el('span', visibleName, 'provider-tab-name'),
+      el('span', ' · ', 'provider-tab-sep'),
+      el('span', String(entries.length), 'provider-tab-count'),
+    );
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-label', `${title} · ${entries.length}`);
-    tab.title = title;
+    tab.title = `${visibleName} · ${entries.length}`;
     tab.setAttribute('aria-selected', String(selectedProvider === provider));
     tab.tabIndex = selectedProvider === provider ? 0 : -1;
     tabs.append(tab);

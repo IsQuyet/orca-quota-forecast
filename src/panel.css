@@ -31,6 +31,7 @@ html, body { margin: 0; height: 100%; }
 body {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
   color: var(--usage-foreground);
   background: var(--orca-card, var(--orca-background, Canvas));
@@ -212,7 +213,13 @@ main {
   min-height: 0;
   overflow-y: auto;
   padding: 12px 14px 18px;
-  scrollbar-gutter: stable;
+  scrollbar-width: none;
+}
+
+main::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }
 
 /* Alert Notice Banner */
@@ -242,7 +249,7 @@ main {
 #subnav:empty { display: none; }
 #subnav {
   flex: none;
-  padding: 10px 14px 4px;
+  padding: 10px 14px 6px;
   display: grid;
   gap: 8px;
   border-bottom: 1px solid color-mix(in srgb, var(--ios-hairline) 65%, transparent);
@@ -250,7 +257,11 @@ main {
 
 /* Segmented Provider Switch */
 .provider-tabs {
-  display: flex;
+  container-type: inline-size;
+  container-name: provider-tabs;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   align-items: stretch;
   gap: 3px;
   padding: 3px;
@@ -260,13 +271,11 @@ main {
 
 .plan-pills {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  overflow-x: auto;
   padding-bottom: 4px;
-  scrollbar-width: none;
 }
-.plan-pills::-webkit-scrollbar { display: none; }
 
 .plan-pill {
   flex: none;
@@ -298,7 +307,6 @@ main {
 
 .provider-tab {
   display: flex;
-  flex: 1 1 auto;
   align-items: center;
   justify-content: center;
   gap: 4px;
@@ -310,6 +318,22 @@ main {
   font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
+}
+
+.provider-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.provider-tab-count {
+  font-variant-numeric: tabular-nums;
+}
+
+@container provider-tabs (max-width: 390px) {
+  .provider-tab-name,
+  .provider-tab-sep {
+    display: none;
+  }
 }
 
 .provider-tab .provider-mark { width: 14px; height: 14px; flex: none; }
