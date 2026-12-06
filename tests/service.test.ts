@@ -318,6 +318,23 @@ test('shortest cycle period wins status text while multi-period breakdown appear
   } finally { controller.dispose(); }
 });
 
+test('Antigravity status text prioritizes shortest constrained model-group pool and summarizes groups in tooltip', async () => {
+  const { controller } = await setup();
+  try {
+    const now = Date.now(); const snapshot = controller.view().snapshot!; snapshot.observedAt = now;
+    snapshot.accounts = [
+      { ...structuredClone(account), key: 'agy-1', provider: 'antigravity', email: 'agy1@example.test', plan: 'Personal', windows: [
+        { id: 'gemini-300', group: 'Gemini Models', label: '5 hours', minutes: 300, usedPercent: 10, observedAt: now, resetAt: now + 2 * 3600000 },
+        { id: 'claude-300', group: 'Claude & GPT', label: '5 hours', minutes: 300, usedPercent: 80, observedAt: now, resetAt: now + 90 * 60000 },
+        { id: 'gemini-10080', group: 'Gemini Models', label: 'Weekly', minutes: 10080, usedPercent: 5, observedAt: now, resetAt: now + 4 * 86400000 },
+      ] },
+    ];
+    const value = summary('antigravity', snapshot, { mode: 'compact' }, 'Local', now);
+    assert.equal(value.text, 'AGY · 20% 5h · 1h30m');
+    assert.equal(value.tooltip, 'Antigravity 1/1 available · Claude & GPT 5h: 20% left · resets in 1h30m · Gemini Models 5h: 90% left · resets in 2h · Gemini Models 7d: 95% left · resets in 4d');
+  } finally { controller.dispose(); }
+});
+
 test('a cancelled panel action cannot dispatch a queued Enabled write', async () => {
   let writes = 0;
   const { controller, snapshot } = await setup(async request => { if (request.operation === 'toggle') writes++; return good(); });

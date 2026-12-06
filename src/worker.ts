@@ -67,7 +67,7 @@ export default async function activate(orca: OrcaWorkerApi) {
     updateTail = updateTail.then(async () => {
       const view = controller.view();
       const host = view.profiles.find(p => p.id === view.selectedHost)?.label ?? 'No host selected';
-      for (const provider of ['codex', 'claude']) {
+      for (const provider of ['codex', 'claude', 'antigravity']) {
         try {
           const status = summary(provider, view.snapshot, view.preferences, host);
           await orca.host.call('statusBar.update', { id: provider, ...status });
@@ -86,16 +86,17 @@ export default async function activate(orca: OrcaWorkerApi) {
           );
         }
         if (!snapshot.rejected) {
-          for (const provider of ['codex', 'claude'] as const) {
-            const label = provider === 'codex' ? 'Codex' : 'Claude Code';
+          for (const provider of ['codex', 'claude', 'antigravity'] as const) {
+            const label = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : 'Antigravity';
             for (const pool of cyclePools(snapshot.accounts, provider)) {
               if (!pool.points.length) continue;
               const current = Math.round(pool.points[0]!.value);
-              const poolKey = `${view.selectedHost}:${provider}:${pool.period}`;
+              const poolKey = `${view.selectedHost}:${provider}:${pool.group ?? ''}:${pool.period}`;
               const previous = lastPoolValues.get(poolKey);
               lastPoolValues.set(poolKey, current);
               if (previous !== undefined && previous <= 0 && current > 0) {
-                void notify(`CLIProxy Usage · ${label}`, `${periodLabel(pool.period)} quota is available again (${current}% left).`);
+                const cycleName = pool.group ? `${pool.group} · ${periodLabel(pool.period)}` : periodLabel(pool.period);
+                void notify(`CLIProxy Usage · ${label}`, `${cycleName} quota is available again (${current}% left).`);
               }
             }
           }
@@ -108,7 +109,7 @@ export default async function activate(orca: OrcaWorkerApi) {
   const IDLE_POLL_MS = 180000;
   let lastPanelActivityAt = 0;
   let lastBackgroundPollAt = Date.now();
-  let pendingProvider: 'codex' | 'claude' | null = null;
+  let pendingProvider: 'codex' | 'claude' | 'antigravity' | null = null;
   let pendingProviderAt = 0;
   const unsubscribe = controller.onChange(update);
   const handle = (name: string, action: (input: JsonValue | undefined, context: PanelRequestContext) => unknown) => {
@@ -210,7 +211,7 @@ export default async function activate(orca: OrcaWorkerApi) {
     controller.replaceProfiles(next);
     return controller.view();
   });
-  const openForProvider = async (provider?: 'codex' | 'claude') => {
+  const openForProvider = async (provider?: 'codex' | 'claude' | 'antigravity') => {
     if (provider) {
       pendingProvider = provider;
       pendingProviderAt = Date.now();
@@ -226,6 +227,7 @@ export default async function activate(orca: OrcaWorkerApi) {
   orca.commands.register('usage.open', () => openForProvider());
   orca.commands.register('usage.openCodex', () => openForProvider('codex'));
   orca.commands.register('usage.openClaude', () => openForProvider('claude'));
+  orca.commands.register('usage.openAntigravity', () => openForProvider('antigravity'));
   const settingsUnsubscribe = orca.settings.onDidChange(async ({ key }) => {
     if (key === 'orcaPath') {
       const value = await orca.settings.get('orcaPath');

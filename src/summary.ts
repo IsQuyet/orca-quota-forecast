@@ -54,7 +54,7 @@ function poolNextAt(pool: CyclePool, now: number): number | null {
 
 function formatPoolTooltip(pool: CyclePool, now: number): string {
   const remaining = Math.round(pool.points[0]?.value ?? 0);
-  const label = periodLabel(pool.period);
+  const label = pool.group ? `${pool.group} ${compactPeriod(pool.period)}` : periodLabel(pool.period);
   const nextEvent = pool.events.find(event => event.at > now);
   const segments = pool.points[0]?.segments ?? [];
   if (nextEvent) {
@@ -84,7 +84,8 @@ export function isFresh(snapshot: Snapshot | null, now = Date.now()): boolean {
 }
 
 export function summary(provider: string, snapshot: Snapshot | null, _preferences: Preferences, _host: string, now = Date.now()) {
-  const title = provider === 'codex' ? 'Codex' : 'Claude';
+  const title = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : 'AGY';
+  const fullTitle = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : 'Antigravity';
   if (snapshot && snapshot.observedAt === null && !snapshot.error && !snapshot.rejected && snapshot.readState !== 'settled') {
     return status(`${title} · Checking…`, 'Checking accounts…', 'neutral');
   }
@@ -92,7 +93,7 @@ export function summary(provider: string, snapshot: Snapshot | null, _preference
   const fresh = isFresh(snapshot, now);
   const available = accounts.filter(a => a.available).length;
   const pools = cyclePools(accounts, provider, now).filter(pool => pool.points.length > 0);
-  const primary = pools[0] ?? null;
+  const primary = [...pools].sort((a, b) => a.period - b.period || (a.points[0]?.value ?? 0) - (b.points[0]?.value ?? 0))[0] ?? null;
   const chosen = displayAccount(accounts, now);
   const fallbackWindow = chosen ? selectDisplayWindow(chosen) : null;
 
@@ -116,13 +117,13 @@ export function summary(provider: string, snapshot: Snapshot | null, _preference
 
   const tooltipParts: string[] = [];
   if (!fresh) {
-    tooltipParts.push(snapshot ? `${title} —/—` : `${title} 0/0`);
+    tooltipParts.push(snapshot ? `${fullTitle} —/—` : `${fullTitle} 0/0`);
     if (snapshot?.rejected) tooltipParts.push('Could not authenticate. Check the host connection settings.');
     else if (snapshot?.error) tooltipParts.push('Could not update usage. Check this host in the panel.');
     else if (snapshot) tooltipParts.push('Account availability is out of date.');
     else tooltipParts.push('N/A');
   } else {
-    tooltipParts.push(accounts.length ? `${title} ${available}/${accounts.length} available` : `${title} 0/0`);
+    tooltipParts.push(accounts.length ? `${fullTitle} ${available}/${accounts.length} available` : `${fullTitle} 0/0`);
   }
 
   if (pools.length) {

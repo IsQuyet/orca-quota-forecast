@@ -422,4 +422,44 @@ test('targetProvider and usage.provider messages open the clicked status bar pro
     host.emit('usage.provider', { provider: 'codex' });
   });
   await expect(page.getByRole('tab', { name: /Codex credentials/i })).toHaveAttribute('aria-selected', 'true');
+
+  await page.evaluate(() => {
+    const host = window as any;
+    host.emit('usage.provider', { provider: 'antigravity' });
+  });
+  await expect(page.getByRole('tab', { name: /Antigravity credentials/i })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('Antigravity renders on single-row 297px tabs and separates model groups in Forecast', async ({ page }) => {
+  await page.setViewportSize({ width: 297, height: 700 });
+  await fixture(page);
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state'); const now = Date.now();
+    state.snapshot.accounts.push({
+      key: 'agy-1', identity: { name: 'antigravity:agy-1', authIndex: 'agy-1' },
+      provider: 'antigravity', email: 'agy@example.test', name: 'agy-1', status: 'active',
+      disabled: false, available: true, requiresSignIn: false, quotaBlocked: false, unavailable: false,
+      priority: 0, plan: 'Personal', credits: null, cooldowns: [], recent: [], modelWindows: [],
+      windows: [
+        { id: 'gemini-300', group: 'Gemini Models', label: '5 hours', minutes: 300, usedPercent: 20, resetAt: now + 7200_000, observedAt: now },
+        { id: 'claude-300', group: 'Claude & GPT', label: '5 hours', minutes: 300, usedPercent: 60, resetAt: now + 3600_000, observedAt: now },
+      ],
+    });
+    host.push({ ...state, targetProvider: 'antigravity' });
+  });
+
+  // All 3 provider tabs must align on a single row at 297px without wrapping or overflowing.
+  const tabRects = await page.locator('.provider-tab').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+  expect(tabRects.length).toBe(3);
+  expect(Math.max(...tabRects.map(r => r.top)) - Math.min(...tabRects.map(r => r.top))).toBeLessThan(4);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  await expect(page.locator('.account')).toContainText('Gemini Models · 5-hour');
+  await expect(page.locator('.account')).toContainText('Claude & GPT · 5-hour');
+
+  await page.getByRole('tab', { name: 'Forecast', exact: true }).click();
+  await expect(page.locator('.forecast-card-title')).toHaveCount(2);
+  await expect(page.locator('.forecast-card-title').nth(0)).toHaveText('Claude & GPT · 5-hour');
+  await expect(page.locator('.forecast-card-title').nth(1)).toHaveText('Gemini Models · 5-hour');
 });

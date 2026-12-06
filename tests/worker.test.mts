@@ -108,7 +108,7 @@ test('one failed provider status still publishes the other provider and panel st
   const worker = await mountWorker(workerModule, { host });
   try {
     await new Promise<void>(resolve => setImmediate(resolve));
-    for (const failed of ['codex', 'claude']) {
+    for (const failed of ['codex', 'claude', 'antigravity']) {
       const attempted: string[] = [];
       host.respond('statusBar.update', (params: { id: string }) => {
         attempted.push(params.id);
@@ -118,7 +118,7 @@ test('one failed provider status still publishes the other provider and panel st
       const before = worker.posts.length;
       await worker.request('usage.mode', { mode: 'detailed' });
       await new Promise<void>(resolve => setImmediate(resolve));
-      assert.deepEqual(attempted, ['codex', 'claude']);
+      assert.deepEqual(attempted, ['codex', 'claude', 'antigravity']);
       assert.ok(worker.posts.length > before, 'status failure must not suppress usage.changed');
       assert.equal(worker.posts.at(-1)!.event, 'usage.changed');
       assert.ok(worker.logs.some(line => line.includes(failed)));
@@ -357,5 +357,10 @@ test('usage.openClaude and usage.openCodex deliver targetProvider to new and ope
     assert.deepEqual(worker.posts.filter(p => p.event === 'usage.provider').at(-1), { event: 'usage.provider', payload: { provider: 'codex' } });
     const codexState = await worker.request('usage.state') as View & { targetProvider?: string };
     assert.equal(codexState.targetProvider, 'codex');
+
+    await worker.command('usage.openAntigravity');
+    assert.deepEqual(worker.posts.filter(p => p.event === 'usage.provider').at(-1), { event: 'usage.provider', payload: { provider: 'antigravity' } });
+    const agyState = await worker.request('usage.state') as View & { targetProvider?: string };
+    assert.equal(agyState.targetProvider, 'antigravity');
   });
 });

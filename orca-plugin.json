@@ -3,7 +3,7 @@
   "id": "cliproxy-usage",
   "name": "CLIProxy Usage",
   "version": "0.2.0",
-  "description": "Codex and Claude account usage from Direct CPA and Local CLIProxy connections.",
+  "description": "Codex, Claude, and Antigravity account usage from Direct CPA and Local Orca connections.",
   "repository": "https://github.com/shumkov/orca-cliproxy-usage",
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -47,6 +47,10 @@
       {
         "id": "usage.openClaude",
         "title": "CLIProxy: Open Claude Usage"
+      },
+      {
+        "id": "usage.openAntigravity",
+        "title": "CLIProxy: Open Antigravity Usage"
       }
     ],
     "statusBarItems": [
@@ -59,6 +63,11 @@
         "id": "claude",
         "text": "Claude \u2014",
         "command": "usage.openClaude"
+      },
+      {
+        "id": "antigravity",
+        "text": "AGY \u2014",
+        "command": "usage.openAntigravity"
       }
     ],
     "settings": [

@@ -217,7 +217,7 @@ function target(account) {
 }
 
 function applyTargetProvider(provider) {
-  if (provider !== 'codex' && provider !== 'claude') return;
+  if (provider !== 'codex' && provider !== 'claude' && provider !== 'antigravity') return;
   selectedProvider = provider;
   userSelectedProvider = true;
   selectedPlan = null;
@@ -472,11 +472,15 @@ function renderNotice() {
 }
 
 function providerDisplayName(provider) {
-  return provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : provider;
+  return provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : provider === 'antigravity' ? 'Antigravity' : provider;
+}
+
+function providerTabName(provider) {
+  return provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : provider === 'antigravity' ? 'AGY' : provider;
 }
 
 function renderProviderTabs(accounts) {
-  const providers = [...new Set(['codex', 'claude', ...accounts.map(account => account.provider)])];
+  const providers = [...new Set(['codex', 'claude', 'antigravity', ...accounts.map(account => account.provider)])];
   if (!providers.includes(selectedProvider)) selectedProvider = providers[0];
   else if (!userSelectedProvider && accounts.length && !accounts.some(account => account.provider === selectedProvider)) {
     selectedProvider = accounts[0].provider;
@@ -488,7 +492,7 @@ function renderProviderTabs(accounts) {
     const entries = accounts.filter(account => account.provider === provider);
     const visibleName = providerDisplayName(provider);
     const title = `${visibleName} credentials`;
-    const tab = button(`${visibleName} · ${entries.length}`, () => { userSelectedProvider = true; selectedProvider = provider; selectedPlan = null; render(); }, { className: 'provider-tab', focus: `provider:${provider}` });
+    const tab = button(`${providerTabName(provider)} · ${entries.length}`, () => { userSelectedProvider = true; selectedProvider = provider; selectedPlan = null; render(); }, { className: 'provider-tab', focus: `provider:${provider}` });
     const mark = providerMark(provider);
     if (mark) tab.prepend(mark);
     tab.setAttribute('role', 'tab');
@@ -1386,7 +1390,7 @@ window.orca.plugin.on('usage.changed', next => {
   else void request('usage.state');
 });
 window.orca.plugin.on('usage.provider', payload => {
-  if (payload?.provider === 'codex' || payload?.provider === 'claude') {
+  if (payload?.provider === 'codex' || payload?.provider === 'claude' || payload?.provider === 'antigravity') {
     applyTargetProvider(payload.provider);
     render(true);
   }
