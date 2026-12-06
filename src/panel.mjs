@@ -594,12 +594,18 @@ function renderForecastCard(pool) {
   }
 
   const nowValue = Math.round(pool.points[0].value);
-  const nextReset = pool.events[0]?.at;
+  const nextEvent = pool.events.find(event => event.change > 0.5);
+  const nextReset = nextEvent?.at ?? pool.events[0]?.at;
+  const subText = nextEvent
+    ? `+${Math.round(nextEvent.change)}% in ${shortCountdown(nextEvent.at)}`
+    : nextReset
+      ? `Next reset in ${shortCountdown(nextReset)}`
+      : `${pool.points[0].segments.length} active`;
 
   const head = el('div', undefined, 'forecast-card-head');
   const headLeft = el('div');
   headLeft.append(el('div', title, 'forecast-card-title'));
-  headLeft.append(el('div', nextReset ? `Next reset in ${shortCountdown(nextReset)}` : `${pool.points[0].segments.length} active`, 'forecast-card-sub'));
+  headLeft.append(el('div', subText, 'forecast-card-sub'));
 
   const readout = el('div', undefined, 'forecast-readout');
   const valueLine = el('div');
@@ -695,7 +701,7 @@ function renderForecastCard(pool) {
     const whenLabel = at <= pool.points[0].at + 60000 ? 'now' : `in ${shortCountdown(at, pool.points[0].at)}`;
     valueNum.textContent = `${Math.round(point.value)}%`;
     valueUnit.textContent = `left (${whenLabel})`;
-    hoverLine.textContent = segment ? `${segment.label} · ${Math.round(segment.remainingPercent)}% left` : '';
+    hoverLine.textContent = segment ? `${segment.plan} · ${Math.round(segment.contribution)}% of pool` : '';
   };
 
   const resetInspect = () => {
@@ -755,21 +761,7 @@ function renderForecastCard(pool) {
   plot.append(svg);
   card.append(plot);
 
-  const legend = el('div', undefined, 'forecast-legend');
-  for (const [index, segment] of series.entries()) {
-    const color = BAND_COLORS[index % BAND_COLORS.length];
-    const row = el('div', undefined, 'forecast-legend-item');
-    row.style.setProperty('--band-color', color);
-    const left = el('div', undefined, 'forecast-legend-left');
-    left.append(el('span', undefined, 'forecast-swatch'), el('span', `${segment.label} · ${segment.plan}`, 'forecast-legend-label'));
-    row.append(left, el('span', `${Math.round(segment.remainingPercent)}%`, 'forecast-legend-value'));
-    row.addEventListener('pointerenter', () => setActiveBand(segment.key));
-    row.addEventListener('pointerleave', () => setActiveBand(''));
-    legend.append(row);
-  }
-  card.append(legend);
-
-  if (pool.excluded) card.append(el('p', `${pool.excluded} credentials omitted (missing or stale quota).`, 'quiet small'));
+  if (pool.excluded) card.append(el('p', `${pool.excluded} omitted (missing or stale quota).`, 'quiet small'));
   return card;
 }
 

@@ -245,13 +245,17 @@ test('Forecast tab displays all quota periods stacked vertically with multi-colo
   await expect(page.locator('.forecast-card').nth(0)).toContainText('5-hour');
   await expect(page.locator('.forecast-card').nth(1)).toContainText('Weekly');
 
+  await expect(page.locator('.forecast-legend')).toHaveCount(0);
+  await expect(page.locator('.forecast-page')).not.toContainText('plus@example.test');
+  await expect(page.locator('.forecast-page')).not.toContainText('pro@example.test');
+
   const weeklyCard = page.locator('.forecast-card').nth(1);
   const bandColors = await weeklyCard.locator('.forecast-band').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).fill));
   expect(new Set(bandColors).size).toBe(2);
 
   const selectedBand = weeklyCard.locator('.forecast-band[data-account="entry-1"]');
   await selectedBand.focus();
-  await expect(weeklyCard.locator('.forecast-hover-line')).toContainText('pro@example.test · 10% left');
+  await expect(weeklyCard.locator('.forecast-hover-line')).toContainText('Pro 200 · 10% of pool');
   await page.screenshot({ path: 'test-results/forecast-page-297.png', fullPage: true });
 });
 
