@@ -26,6 +26,7 @@ let directDraft = null;
 let confirmDeleteId = null;
 const localIntents = new Map();
 const localMutationErrors = new Map();
+let restoreToggleFocusKey = null;
 let freshnessTimer;
 let hostGeneration = 0;
 let selectionSerial = 0;
@@ -173,7 +174,7 @@ function adopt(next) {
     detailSerial++; detailsLoading = false; detailKey = null;
     if (pageMode === 'detail') pageMode = 'accounts';
   }
-  render();
+  render(true);
 }
 
 async function request(name, input = null, current = () => true, failed) {
@@ -865,7 +866,7 @@ function renderList() {
             ? age(quota.observedAt) ?? 'Update time unknown'
             : null,
         ].filter(Boolean).join(' · ');
-        if (meta) row.append(el('div', meta, 'compact-meta quiet small'));
+        row.append(el('div', meta, 'compact-meta quiet small'));
       }
       if (detailed) for (const window of quotaWindows) row.append(quotaWindow(window));
       groupCard.append(row);
@@ -913,7 +914,7 @@ function renderDetail(account) {
   const intent = local && local.identity.name === account.identity?.name && local.identity.authIndex === account.identity?.authIndex ? local : null;
   const pending = !!intent || !!account.mutation;
   const desired = intent?.disabled ?? account.mutationDisabled;
-  const state = pending ? 'Saving…' : stateText(account);
+  const state = pending ? 'Saving…' : stateBadge(account)?.text ?? '';
   metadata.append(el('p', state, 'quiet small'));
 
   const row = el('div', undefined, 'switch-row');
@@ -931,6 +932,7 @@ function renderDetail(account) {
   toggle.addEventListener('change', async () => {
     const generation = hostGeneration;
     const action = { identity: { ...account.identity }, disabled: !toggle.checked, phase: 'saving' };
+    restoreToggleFocusKey = document.activeElement === toggle && toggle.matches(':focus-visible') ? account.key : null;
     localIntents.set(account.key, action);
     localMutationErrors.delete(account.key);
     message = '';
@@ -945,6 +947,11 @@ function renderDetail(account) {
     if (generation !== hostGeneration) return;
     if (ok) localMutationErrors.delete(account.key);
     if (localIntents.get(account.key) === action) localIntents.delete(account.key);
+    if (restoreToggleFocusKey === account.key && pageMode === 'detail' && detailKey === account.key
+      && (document.activeElement === document.body || document.activeElement?.id === 'enabled')) {
+      focusAfterRender = 'enabled';
+    }
+    restoreToggleFocusKey = null;
     render();
   });
 
@@ -1022,15 +1029,15 @@ function renderDetail(account) {
   content.append(box);
 }
 
-function render() {
+function render(fromBackground = false) {
   clearTimeout(freshnessTimer);
   if (view?.selectedHost) {
     const freshnessDeadline = fresh() ? view.snapshot.observedAt + 120001 - Date.now() : 30000;
-    freshnessTimer = setTimeout(render, Math.max(1, Math.min(30000, freshnessDeadline)));
+    freshnessTimer = setTimeout(() => render(true), Math.max(1, Math.min(30000, freshnessDeadline)));
   }
 
-  const editingConnections = pageMode === 'connections' && renderedPageMode === 'connections'
-    && document.activeElement?.closest?.('.connection-form');
+  const editingConnections = fromBackground && pageMode === 'connections' && renderedPageMode === 'connections'
+    && document.activeElement?.matches?.('.connection-form input');
 
   const pageChanged = renderedPageMode !== pageMode;
   const scroll = pageChanged ? 0 : content.scrollTop;

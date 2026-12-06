@@ -41,6 +41,10 @@ export async function fixture(page: Page, theme = 'dark') {
           view.profiles = [...view.profiles.filter((profile: any) => profile.id !== id), { id, label, revision: `rev-${id}`, transport: 'direct', baseUrl }];
           return strict({ saved: true, connected: true, id, label, accountCount: 2, message: 'CPA connection succeeded.' });
         }
+        if (name === 'usage.deleteDirect') {
+          view.profiles = view.profiles.filter((profile: any) => profile.id !== input.id);
+          if (view.selectedHost === input.id) view.selectedHost = view.profiles[0]?.id ?? null;
+        }
         if (name === 'usage.mode') view.preferences.mode = input.mode;
         if (name === 'usage.selectHost') {
           if (host.rejectHost) throw new Error('Host selection failed');

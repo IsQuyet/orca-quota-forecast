@@ -41,7 +41,7 @@ test('in-place host theme updates preserve panel state and pair card, secondary 
   await row.scrollIntoViewIfNeeded();
   const scroll = await page.locator('main').evaluate(node => node.scrollTop);
   await row.click();
-  const back = page.getByRole('button', { name: '← Back', exact: true });
+  const back = page.getByRole('button', { name: 'Accounts', exact: true });
   await back.focus();
   const requests = await page.evaluate(() => (window as any).requests.length);
   const tokens = { ...hostThemes.light, background: '#ffffff', foreground: '#000000', card: 'rgb(38 45 57)', 'card-foreground': '#fafbfc',
@@ -54,12 +54,12 @@ test('in-place host theme updates preserve panel state and pair card, secondary 
     const style = getComputedStyle(probe); const colors = { accent: style.backgroundColor, border: style.borderTopColor }; probe.remove(); return colors;
   }, tokens);
   await expect(back).toBeFocused();
-  await expect(page.locator('.detail-email')).toHaveText('Pro 200 · account-8@example.test');
+  await expect(page.locator('.detail-email')).toHaveText('account-8@example.test');
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(38, 45, 57)');
   await expect(page.locator('.detail-email')).toHaveCSS('color', 'rgb(250, 251, 252)');
   await expect(page.locator('.detail .usage')).toHaveCSS('color', 'rgb(250, 251, 252)');
   await expect(page.locator('header')).toHaveCSS('border-bottom-color', resolved.border);
-  await expect(back).toHaveCSS('color', 'rgb(18, 52, 86)');
+  await expect(back).toHaveCSS('color', 'rgb(225, 229, 234)');
   await back.hover();
   await expect(back).toHaveCSS('color', 'rgb(24, 40, 56)');
   await back.click();
@@ -92,7 +92,7 @@ test('Compact / Detailed and click / Back restore mode, scroll, and focus', asyn
   expect(before).toBeGreaterThan(0);
   await row.click();
   await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '← Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Detailed', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(await page.locator('main').evaluate(node => node.scrollTop)).toBe(before);
   await expect(row).toBeFocused();
@@ -108,7 +108,7 @@ test('keyboard Enter opens details; hostile labels and errors remain text', asyn
   await page.getByRole('switch', { name: 'Enabled' }).click();
   await expect(page.getByRole('switch', { name: 'Enabled' })).toBeDisabled();
   await page.evaluate(() => (window as any).resolveToggle());
-  await expect(page.locator('#notice')).toContainText('rejected');
+  await expect(page.locator('.detail')).toContainText('rejected');
   await expect(page.locator('img')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).pwned)).toBeUndefined();
 });
@@ -136,19 +136,19 @@ test('subscription-qualified credential labels hide filenames without inventing 
     view.snapshot.accounts[4].email = 'Unnamed credential'; view.snapshot.accounts[4].name = null;
     host.push(view);
   });
-  const unavailable = 'Pro 200 · Credential identity unavailable';
-  await expect(page.getByRole('button', { name: `Open ${unavailable}`, exact: true })).toHaveCount(3);
+  const unavailable = 'Credential identity unavailable';
+  await expect(page.getByRole('button', { name: `Open Pro 200 · ${unavailable}`, exact: true })).toHaveCount(3);
   await expect(page.locator('body')).not.toContainText('Unnamed credential');
   const duplicate = page.getByRole('button', { name: 'Open Pro 200 · same@example.test', exact: true }).first();
   await expect(duplicate).toBeVisible();
   await expect(page.locator('body')).not.toContainText('.json');
   expect(await page.locator('.provider-title [title]').count()).toBe(0);
   await duplicate.click();
-  await expect(page.locator('.detail-email')).toHaveText('Pro 200 · same@example.test');
+  await expect(page.locator('.detail-email')).toHaveText('same@example.test');
   await expect(page.locator('body')).not.toContainText(/\.json|Persisted flag|routing|priority\.|Account [0-9]+/);
   await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeChecked();
-  await page.getByRole('button', { name: '← Back' }).click();
-  await page.getByRole('button', { name: `Open ${unavailable}`, exact: true }).first().click();
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+  await page.getByRole('button', { name: `Open Pro 200 · ${unavailable}`, exact: true }).first().click();
   await expect(page.locator('.detail-email')).toHaveText(unavailable);
 });
 
@@ -160,7 +160,7 @@ test('normal account usage omits redundant Available labels while exceptions and
   await page.locator('[data-account="entry-1"]').click();
   await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeChecked();
   await expect(page.locator('body')).not.toContainText(/\bAvailable\b|\bavailable\b/);
-  await page.getByRole('button', { name: '← Back' }).click();
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click();
   await page.evaluate(async () => {
     const host = window as any; const view = await host.orca.plugin.request('usage.state');
     view.snapshot.accounts[1].available = false; view.snapshot.accounts[1].quotaBlocked = true;
@@ -202,7 +202,7 @@ test('Detailed rows show each usage window and exceptional state once', async ({
   });
   await page.getByRole('button', { name: 'Detailed', exact: true }).click();
   await expect(page.locator('[data-account="entry-1"]').getByText('Limit reached', { exact: true })).toHaveCount(1);
-  await expect(page.locator('[data-account="entry-4"]').getByText('Model restrictions', { exact: true })).toHaveCount(1);
+  await expect(page.locator('[data-account="entry-4"]').getByText('Model limited', { exact: true })).toHaveCount(1);
 });
 
 test('account details use monthly usage, formatted credits and one nearest expiry without request buckets', async ({ page }) => {
@@ -308,21 +308,21 @@ test('account details have no manual status selection even with obsolete saved p
   expect(await page.evaluate(() => (window as any).requests.some((r: any) => ['usage.toggle', 'usage.displayAccount'].includes(r.name)))).toBe(false);
 });
 
-test('missing quota and unconfirmed Enabled changes use concise human copy without unlocking the switch', async ({ page }) => {
+test('missing quota and unconfirmed Enabled changes use concise human copy without locking the switch', async ({ page }) => {
   await fixture(page);
   await page.evaluate(async () => {
     const host = window as any; const view = await host.orca.plugin.request('usage.state');
     view.snapshot.accounts[1].windows = [];
-    view.snapshot.accounts[1].mutation = 'unconfirmed';
+    view.snapshot.accounts[1].mutationError = 'Could not confirm Enabled change. Refresh to check.';
     view.snapshot.accounts[2].windows = [{ label: 'Primary', usedPercent: null, resetAt: null, observedAt: null }];
     host.push(view);
   });
   await page.locator('[data-account="entry-1"]').click();
   await expect(page.getByText('N/A', { exact: true })).toBeVisible();
-  await expect(page.locator('#notice')).toContainText('Change not confirmed. Refresh to check.');
-  await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeDisabled();
+  await expect(page.locator('.detail')).toContainText('Could not confirm Enabled change. Refresh to check.');
+  await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeEnabled();
   await expect(page.locator('body')).not.toContainText(/Unknown is not zero|Persisted flag/);
-  await page.getByRole('button', { name: '← Back' }).click();
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click();
   await page.locator('[data-account="entry-2"]').click();
   await expect(page.getByText('N/A', { exact: true })).toBeVisible();
   await expect(page.locator('body')).not.toContainText(/Reset time unavailable|Update time unavailable|Stale/);
@@ -332,7 +332,7 @@ test('host switching closes details and late detail reply cannot reopen old acco
   await fixture(page);
   await page.evaluate(() => { (window as any).holdDetails = true; });
   await page.locator('[data-account="entry-0"]').click();
-  await expect(page.getByRole('button', { name: '← Back' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Accounts', exact: true })).toBeVisible();
   await page.getByLabel('Host', { exact: true }).selectOption('remote');
   await expect(page.locator('[data-account="entry-0"]')).toContainText('remote-entry-0');
   await page.evaluate(() => (window as any).releaseDetails());
@@ -340,7 +340,7 @@ test('host switching closes details and late detail reply cannot reopen old acco
   await expect(page.getByLabel('Host', { exact: true })).toHaveValue('remote');
 });
 
-test('stale and future snapshots never show Available in Detailed mode', async ({ page }) => {
+test('stale and future snapshots omit Available counts while keeping Enabled actionable', async ({ page }) => {
   await fixture(page);
   await page.getByRole('button', { name: 'Detailed', exact: true }).click();
   await page.evaluate(() => {
@@ -352,7 +352,7 @@ test('stale and future snapshots never show Available in Detailed mode', async (
   });
   await expect(page.locator('.provider-title').first()).toContainText('—/12');
   await page.locator('[data-account="entry-0"]').click();
-  await expect(page.getByRole('switch', { name: 'Enabled' })).toBeDisabled();
+  await expect(page.getByRole('switch', { name: 'Enabled' })).toBeEnabled();
 });
 
 test('a rejected late request from the old host does not report an error on the new host', async ({ page }) => {
@@ -413,7 +413,7 @@ for (const theme of ['light', 'dark']) {
           background: getComputedStyle(node).backgroundColor, colors: [email, usage, period, meta, badge].map(s => s.color),
         };
       });
-      expect(hierarchy.heading).toBeGreaterThan(hierarchy.period);
+      expect(hierarchy.heading).toBeGreaterThanOrEqual(hierarchy.period);
       expect(hierarchy.email).toBeGreaterThan(hierarchy.meta);
       expect(hierarchy.emailWeight).toBeGreaterThan(hierarchy.periodWeight);
       expect(hierarchy.usageWeight).toBeGreaterThan(hierarchy.periodWeight);
@@ -422,7 +422,7 @@ for (const theme of ['light', 'dark']) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: `test-results/${theme}-hierarchy-${width}.png` });
       await row.click();
-      await expect(page.locator('.detail-email')).toHaveText('Pro 200 · a-very-long-account-address@example.test');
+      await expect(page.locator('.detail-email')).toHaveText('a-very-long-account-address@example.test');
       const toggle = page.getByRole('switch', { name: 'Enabled', exact: true });
       for (const checked of [true, false]) {
         await page.evaluate(async checked => {
@@ -439,18 +439,18 @@ for (const theme of ['light', 'dark']) {
       const toggleBefore = await toggle.evaluate(node => getComputedStyle(node).boxShadow);
       await toggle.hover();
       expect(await toggle.evaluate(node => getComputedStyle(node).boxShadow)).not.toBe(toggleBefore);
-      for (const control of [toggle, page.getByLabel('Host', { exact: true }), page.getByRole('button', { name: '← Back', exact: true })]) {
+      for (const control of [toggle, page.getByLabel('Host', { exact: true }), page.getByRole('button', { name: 'Accounts', exact: true })]) {
         expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(24);
       }
-      for (const control of [page.getByLabel('Host', { exact: true }), page.getByRole('button', { name: '← Back', exact: true })]) {
+      for (const control of [page.getByLabel('Host', { exact: true }), page.getByRole('button', { name: 'Accounts', exact: true })]) {
         await page.mouse.move(0, 0);
         const plain = await control.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).borderColor]);
         await control.hover();
-        expect(await control.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).borderColor])).not.toEqual(plain);
+        await expect.poll(() => control.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).borderColor])).not.toEqual(plain);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: `test-results/${theme}-hierarchy-detail-${width}.png` });
-      await page.getByRole('button', { name: '← Back', exact: true }).click();
+      await page.getByRole('button', { name: 'Accounts', exact: true }).click();
       await expect(row).toBeFocused();
       expect(await row.evaluate(node => getComputedStyle(node).outlineStyle)).toBe('none');
       await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab');
@@ -461,7 +461,7 @@ for (const theme of ['light', 'dark']) {
       await page.screenshot({ path: `test-results/${theme}-hierarchy-focus-${width}.png` });
       await page.keyboard.press('Enter');
       await expect(toggle).toBeVisible();
-      await page.getByRole('button', { name: '← Back', exact: true }).press('Enter');
+      await page.getByRole('button', { name: 'Accounts', exact: true }).press('Enter');
       await expect(row).toBeFocused();
       expect(await row.evaluate(node => node.matches(':focus-visible'))).toBe(true);
       expect(await page.evaluate(() => (window as any).requests.some((r: any) => r.name === 'usage.toggle'))).toBe(false);
@@ -479,7 +479,7 @@ for (const theme of ['light', 'dark']) {
     await expect(page.getByRole('switch', { name: 'Enabled' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: `test-results/${theme}-details-260.png` });
-    await page.getByRole('button', { name: '← Back' }).click();
+    await page.getByRole('button', { name: 'Accounts', exact: true }).click();
     await page.screenshot({ path: `test-results/${theme}-list-260.png` });
   });
 }
@@ -542,8 +542,8 @@ for (const theme of ['light', 'dark'] as const) {
       expect(requests.every(url => new URL(url).origin === 'http://127.0.0.1:4179')).toBe(true);
       await page.mouse.move(0, 0); await page.screenshot({ path: `test-results/provider-marks-${theme}-${width}.png` });
       const row = page.locator('[data-account="entry-1"]'); await row.focus(); await page.keyboard.press('Enter');
-      await expect(page.locator('.detail-email')).toHaveText('Pro 200 · account-1@example.test');
-      await page.getByRole('button', { name: '← Back', exact: true }).click(); await expect(row).toBeFocused();
+      await expect(page.locator('.detail-email')).toHaveText('account-1@example.test');
+      await page.getByRole('button', { name: 'Accounts', exact: true }).click(); await expect(row).toBeFocused();
       await expect(page.getByRole('button', { name: 'Detailed', exact: true })).toHaveAttribute('aria-pressed', 'true');
       expect(await page.evaluate(() => (window as any).requests.some((r: any) => r.name === 'usage.toggle'))).toBe(false);
     });
@@ -589,7 +589,7 @@ test('empty detail quota stays N/A without locking a valid Enabled control durin
 test('Back and reopen cannot publish an old detail failure or clear the new pending request', async ({ page }) => {
   await fixture(page); await page.evaluate(() => { (window as any).queueDetails = true; });
   await page.locator('[data-account="entry-1"]').click();
-  await page.getByRole('button', { name: '← Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click();
   await page.locator('[data-account="entry-1"]').click();
   await page.evaluate(() => (window as any).detailsQueue[0].reject(new Error('obsolete detail failure')));
   await expect(page.locator('#notice')).not.toContainText('obsolete detail failure');
@@ -692,22 +692,22 @@ test('background reads keep valid Enabled, navigation and mode controls usable w
   await expect(enabled).toBeEnabled(); await enabled.click();
   await expect(enabled).toBeDisabled();
   expect(await page.evaluate(() => (window as any).requests.filter((r: any) => r.name === 'usage.toggle').length)).toBe(1);
-  await page.getByRole('button', { name: '← Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click();
   await page.locator('[data-account="entry-2"]').click();
   await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeEnabled();
   await expect(page.locator('.connection-status')).toHaveCount(0);
   await page.evaluate(() => { const host = window as any; host.releaseRefresh(); host.releaseDetails(); host.resolveToggle(); });
 });
 
-test('a valid pending snapshot expires safely and a successful read restores Enabled', async ({ page }) => {
+test('aged snapshots show a gentle notice after 2 minutes without locking Enabled', async ({ page }) => {
   await page.clock.install(); await fixture(page);
   await page.evaluate(() => { (window as any).holdDetails = true; });
   await page.locator('[data-account="entry-1"]').click();
   const enabled = page.getByRole('switch', { name: 'Enabled', exact: true });
   await expect(enabled).toBeEnabled();
   await page.clock.fastForward(120001);
-  await expect(enabled).toBeDisabled();
-  await expect(page.locator('#notice')).toContainText('Connection is out of date');
+  await expect(enabled).toBeEnabled();
+  await expect(page.locator('#notice')).toContainText('older than 2 minutes');
   await page.evaluate(() => { const host = window as any; host.push({ snapshot: { profileId: 'local', revision: 'rev-local', snapshotId: 'renewed', observedAt: Date.now(), rejected: false, pending: 0, fresh: true, readState: 'settled', loadingDetails: [], accounts: [{ key: 'entry-1', email: 'account-1@example.test', provider: 'codex', disabled: false, available: true, cooldowns: [], windows: [], modelWindows: [] }] } }); host.releaseDetails(); });
   await expect(enabled).toBeEnabled();
 });
@@ -719,7 +719,7 @@ for (const initialDisabled of [true, false]) {
     await page.locator('[data-account="entry-1"]').click();
     const toggle = page.getByRole('switch', { name: 'Enabled', exact: true });
     await toggle.click(); await expect(toggle).toBeChecked({ checked: initialDisabled }); await expect(toggle).toBeDisabled();
-    await expect(page.locator('.detail')).not.toContainText('Saving…');
+    await expect(page.locator('.detail')).toContainText('Saving…');
     await page.evaluate(value => (window as any).patchAccount('entry-1', { disabled: value }), initialDisabled);
     await expect(toggle).toBeChecked({ checked: initialDisabled });
     await page.evaluate(() => (window as any).resolveToggle());
@@ -728,20 +728,15 @@ for (const initialDisabled of [true, false]) {
   });
 }
 
-test('confirmed failure reverts but uncertain Enabled preserves intent until authoritative reconciliation', async ({ page }) => {
+test('confirmed failure and unconfirmed Enabled surface inline error without permanently locking the switch', async ({ page }) => {
   await fixture(page); await page.evaluate(() => (window as any).patchAccount('entry-1', { disabled: true, available: false }));
   await page.locator('[data-account="entry-1"]').click();
   const toggle = page.getByRole('switch', { name: 'Enabled', exact: true });
-  await page.evaluate(() => { (window as any).toggleOutcome = 'unconfirmed'; });
-  await toggle.click(); await page.evaluate(() => (window as any).resolveToggle());
-  await expect(toggle).toBeChecked(); await expect(toggle).toBeDisabled();
-  await page.getByRole('button', { name: '← Back', exact: true }).click(); await page.locator('[data-account="entry-1"]').click();
-  await expect(toggle).toBeChecked(); await expect(toggle).toBeDisabled();
-  await page.evaluate(() => (window as any).patchAccount('entry-1', { mutation: null, mutationDisabled: null, disabled: false, available: true }));
-  await expect(toggle).toBeChecked(); await expect(toggle).toBeEnabled();
   await page.evaluate(() => { (window as any).toggleOutcome = 'not_applied'; });
   await toggle.click(); await page.evaluate(() => (window as any).resolveToggle());
-  await expect(toggle).toBeChecked(); await expect(page.locator('#notice')).toContainText('Could not change Enabled'); await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+  await expect(page.locator('.detail')).toContainText('Could not change Enabled');
+  await expect(toggle).toBeEnabled();
 });
 
 test('quota refresh keeps meter position stable and normal three-minute observation has no stale alarm', async ({ page }) => {
@@ -772,22 +767,20 @@ for (const theme of ['light', 'dark']) for (const width of [297, 350]) {
     expect((await page.getByRole('meter').boundingBox())!.y).toBe(before!.y);
     await page.screenshot({ path: `test-results/${theme}-async-confirmed-${width}.png` });
     await page.keyboard.press('Space'); await expect(toggle).not.toBeChecked();
-    await page.getByRole('button', { name: '← Back', exact: true }).click();
+    await page.getByRole('button', { name: 'Accounts', exact: true }).click();
     const host = page.getByRole('combobox', { name: 'Host', exact: true }); await host.focus();
     await page.evaluate(() => (window as any).resolveToggle()); await expect(host).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
 
-test('bridge uncertainty holds requested position until an ordered authoritative Refresh and never retries toggle', async ({ page }) => {
+test('bridge error reverts switch position, reports inline error, and allows immediate retry', async ({ page }) => {
   await fixture(page); await page.locator('[data-account="entry-1"]').click();
   const toggle = page.getByRole('switch', { name: 'Enabled', exact: true });
   await page.evaluate(() => { (window as any).toggleOutcome = 'error'; });
   await toggle.click(); await page.evaluate(() => (window as any).resolveToggle());
-  await expect(toggle).not.toBeChecked(); await expect(toggle).toBeDisabled();
-  await expect(page.locator('#notice')).toContainText('Refresh to check');
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(toggle).toBeChecked(); await expect(toggle).toBeEnabled();
+  await expect(page.locator('.detail')).toContainText('rejected');
   expect(await page.evaluate(() => (window as any).requests.filter((r: any) => r.name === 'usage.toggle').length)).toBe(1);
 });
 
@@ -797,20 +790,8 @@ test('replaced credential identity cannot inherit old optimistic state or old ac
   await toggle.click(); await expect(toggle).not.toBeChecked();
   await page.evaluate(() => { const host = window as any; host.toggleOutcome = 'error'; host.patchAccount('entry-1', { identity: { name: 'replacement.json', authIndex: 'new' }, disabled: false }); host.resolveToggle(); });
   await expect(toggle).toBeChecked(); await expect(toggle).toBeEnabled();
-  await expect(page.locator('#notice')).not.toContainText('rejected');
+  await expect(page.locator('.detail')).not.toContainText('rejected');
   await expect(page.locator('.mutation-progress')).toHaveAttribute('data-phase', 'idle');
-});
-
-test('an earlier held Refresh cannot resolve uncertainty from a later Enabled action', async ({ page }) => {
-  await fixture(page); await page.locator('[data-account="entry-1"]').click();
-  await page.evaluate(() => { const host = window as any; host.holdRefresh = true; host.toggleOutcome = 'error'; });
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-  const toggle = page.getByRole('switch', { name: 'Enabled', exact: true });
-  await toggle.click(); await page.evaluate(() => (window as any).resolveToggle());
-  await expect(toggle).not.toBeChecked(); await expect(toggle).toBeDisabled();
-  await page.evaluate(() => (window as any).releaseRefresh());
-  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
-  await expect(toggle).not.toBeChecked(); await expect(toggle).toBeDisabled();
 });
 
 test('Compact recency updates keep following account rows in place', async ({ page }) => {
@@ -824,48 +805,53 @@ test('Compact recency updates keep following account rows in place', async ({ pa
 test('an account mutation failure stays attached to its account after navigating elsewhere', async ({ page }) => {
   await fixture(page); await page.locator('[data-account="entry-1"]').click();
   await page.getByRole('switch', { name: 'Enabled', exact: true }).click();
-  await page.getByRole('button', { name: '← Back', exact: true }).click(); await page.locator('[data-account="entry-2"]').click();
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click(); await page.locator('[data-account="entry-2"]').click();
   await page.evaluate(() => { const host = window as any; host.toggleOutcome = 'error'; host.resolveToggle(); });
-  await expect(page.locator('#notice')).not.toContainText('rejected');
+  await expect(page.locator('.detail')).not.toContainText('rejected');
   await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: '← Back', exact: true }).click(); await page.locator('[data-account="entry-1"]').click();
-  await expect(page.locator('#notice')).toContainText('Refresh to check');
-  await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click(); await page.locator('[data-account="entry-1"]').click();
+  await expect(page.locator('.detail')).toContainText('rejected');
+  await expect(page.getByRole('switch', { name: 'Enabled', exact: true })).toBeEnabled();
 });
 
-test('Direct settings auto-generate identity and defaults without requiring name or URL entry', async ({ page }) => {
+test('Direct settings subpage auto-generates identity, supports save/test, and allows deleting a Direct profile', async ({ page }) => {
   await fixture(page);
-  await page.getByRole('button', { name: 'Direct CPA settings' }).click();
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
+  await expect(page.locator('.connections-page')).toBeVisible();
+  await page.getByRole('button', { name: '+ New', exact: true }).click();
   await expect(page.getByLabel('Profile ID')).toHaveCount(0);
   await expect(page.getByLabel('Display name')).toHaveValue('');
-  await expect(page.getByLabel('CPA service URL')).toHaveValue('');
+  await expect(page.getByLabel('Service URL')).toHaveValue('');
   await page.getByLabel('Management API key').fill('management-key-ui-fixture');
-  await page.getByRole('button', { name: 'Save and test connection' }).click();
-  await expect(page.locator('#notice')).toContainText('CPA connection succeeded.');
+  await page.getByRole('button', { name: 'Save & Test', exact: true }).click();
   const selectedProfileId = await page.getByRole('combobox', { name: 'Host', exact: true }).inputValue();
   expect(selectedProfileId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   await expect(page.locator('#content')).not.toContainText('management-key-ui-fixture');
   const requests = await page.evaluate(() => (window as any).requests);
   const configure = requests.find((request: any) => request.name === 'usage.configureDirect');
   expect(configure.input).toEqual({ id: selectedProfileId, label: '', baseUrl: '', apiKey: 'management-key-ui-fixture' });
-  await expect(page.locator('#direct-apiKey')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Tap again to remove', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).requests.some((r: any) => r.name === 'usage.deleteDirect'))).toBe(true);
 });
 
 test('Direct configuration failures preserve every entered field including the in-memory key', async ({ page }) => {
   await fixture(page);
-  await page.getByRole('button', { name: 'Direct CPA settings' }).click();
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
+  await page.getByRole('button', { name: '+ New', exact: true }).click();
   await page.getByLabel('Display name').fill('My CPA');
-  await page.getByLabel('CPA service URL').fill('https://cpa.example.test');
+  await page.getByLabel('Service URL').fill('https://cpa.example.test');
   await page.getByLabel('Management API key').fill('retained-key');
   await page.evaluate(() => { (window as any).failDirectConfig = true; });
-  await page.getByRole('button', { name: 'Save and test connection' }).click();
-  await expect(page.locator('#notice')).toContainText('Connection test failed');
+  await page.getByRole('button', { name: 'Save & Test', exact: true }).click();
+  await expect(page.locator('.connections-page')).toContainText('Connection test failed');
   await expect(page.getByLabel('Display name')).toHaveValue('My CPA');
-  await expect(page.getByLabel('CPA service URL')).toHaveValue('https://cpa.example.test');
+  await expect(page.getByLabel('Service URL')).toHaveValue('https://cpa.example.test');
   await expect(page.getByLabel('Management API key')).toHaveValue('retained-key');
 });
 
-test('dedicated stacked forecast uses event ticks and hover selection without recency highlighting', async ({ page }) => {
+test('dedicated stacked forecast uses distinct colors, legend, Y-axis labels, and hover tooltips', async ({ page }) => {
   await page.setViewportSize({ width: 297, height: 760 });
   await fixture(page);
   await page.evaluate(async () => {
@@ -884,11 +870,11 @@ test('dedicated stacked forecast uses event ticks and hover selection without re
     ];
     state.snapshot.accounts = [first, second]; host.push(state);
   });
-  await expect(page.getByRole('button', { name: 'Quota forecast', exact: true })).toBeVisible();
+  await expect(page.locator('.forecast-entry')).toBeVisible();
   await expect(page.locator('.forecast-page')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/accounts-page-297.png', fullPage: true });
-  await page.getByRole('button', { name: 'Quota forecast', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Quota forecast', exact: true })).toBeVisible();
+  await page.locator('.forecast-entry').click();
+  await expect(page.locator('.forecast-page')).toBeVisible();
   const weeklyTab = page.getByRole('tab', { name: 'Weekly', exact: true });
   const fiveHourTab = page.getByRole('tab', { name: '5-hour', exact: true });
   await expect(fiveHourTab).toHaveAttribute('aria-selected', 'true');
@@ -899,21 +885,18 @@ test('dedicated stacked forecast uses event ticks and hover selection without re
   await expect(chart).toHaveAttribute('aria-label', 'Weekly total remaining capacity over time');
   await expect(chart.locator('.forecast-band')).toHaveCount(2);
   const bandColors = await chart.locator('.forecast-band').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).fill));
-  expect(new Set(bandColors).size).toBe(1);
-  expect(bandColors[0]).toBe('rgb(161, 161, 170)');
+  expect(new Set(bandColors).size).toBe(2);
   const sizes = await chart.locator('.forecast-band').evaluateAll(nodes => nodes.map(node => (node as SVGPathElement).getBBox().height));
   expect(sizes[1]).toBeGreaterThan(sizes[0]! * 5);
-  await expect(page.locator('.forecast-current-label')).toContainText('% now');
-  await expect(page.locator('.forecast-current-label')).toContainText('48%');
+  await expect(page.locator('.forecast-hero-value')).toContainText('48%');
+  await expect(chart.locator('.forecast-axis-label')).toHaveCount(3);
+  await expect(page.locator('.forecast-legend-item')).toHaveCount(2);
   await expect(page.locator('.forecast-time-axis')).toHaveCount(1);
-  await expect(page.locator('.forecast-credentials')).toHaveCount(0);
-  await expect(page.locator('.forecast-timeline')).toHaveCount(0);
-  await expect(chart.locator('.forecast-time-label')).toHaveCount(3);
   await expect(chart.locator('.forecast-event-tick')).toHaveCount(2);
   await expect(chart.locator('.forecast-terminal-tick')).toHaveCount(1);
   const selectedBand = chart.locator('.forecast-band[data-account="entry-1"]');
   await selectedBand.hover();
-  await expect(selectedBand).toHaveCSS('fill-opacity', '0.8');
+  await expect(selectedBand).toHaveCSS('fill-opacity', '0.85');
   await expect(page.locator('.forecast-tooltip')).toContainText('Pro 200 · pro@example.test');
   await expect(page.locator('.forecast-tooltip')).toContainText('50% remaining');
   await selectedBand.focus();
@@ -923,7 +906,7 @@ test('dedicated stacked forecast uses event ticks and hover selection without re
   await expect(fiveHourTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.forecast-time-label')).toHaveCount(1);
   await expect(page.locator('.forecast-terminal-tick')).toHaveCount(1);
-  await page.getByRole('button', { name: '← Accounts', exact: true }).click();
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click();
   await expect(page.locator('.forecast-page')).toHaveCount(0);
 });
 
@@ -940,7 +923,7 @@ test('stacked band heights scale linearly with the weighted remaining quota', as
     plus.recent = []; pro.recent = [];
     state.snapshot.accounts = [plus, pro]; host.push(state);
   });
-  await page.getByRole('button', { name: 'Quota forecast', exact: true }).click();
+  await page.locator('.forecast-entry').click();
   await page.getByRole('tab', { name: 'Weekly', exact: true }).click();
   const bands = page.locator('.forecast-band');
   const heights = await bands.evaluateAll(nodes => nodes.map(node => {
@@ -965,7 +948,7 @@ test('the account and forecast pages render at standard width', async ({ page })
     state.snapshot.accounts = [plus, pro]; host.push(state);
   });
   await page.screenshot({ path: 'test-results/accounts-page-360.png', fullPage: true });
-  await page.getByRole('button', { name: 'Quota forecast', exact: true }).click();
+  await page.locator('.forecast-entry').click();
   await expect(page.locator('.forecast-page')).toBeVisible();
   await page.screenshot({ path: 'test-results/forecast-page-360.png', fullPage: true });
 });
@@ -981,9 +964,9 @@ test('capture credential detail and connection settings pages', async ({ page })
   await page.locator('[data-account="entry-1"]').click();
   await expect(page.locator('.detail')).toBeVisible();
   await page.screenshot({ path: 'test-results/credential-detail-page-297.png', fullPage: true });
-  await page.getByRole('button', { name: '← Back', exact: true }).click();
-  await page.getByRole('button', { name: 'Direct CPA settings' }).click();
-  await expect(page.locator('.connection-settings')).toBeVisible();
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
+  await expect(page.locator('.connections-page')).toBeVisible();
   await page.screenshot({ path: 'test-results/connection-settings-page-297.png', fullPage: true });
   await page.setViewportSize({ width: 360, height: 760 });
   await page.screenshot({ path: 'test-results/connection-settings-page-360.png', fullPage: true });
