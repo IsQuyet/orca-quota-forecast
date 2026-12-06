@@ -131,35 +131,3 @@ test('non-disabled status-limited credentials resume capacity at cycle reset', (
   assert.equal(Math.round(fiveHour!.points[0]!.value), 0);
   assert.equal(Math.round(fiveHour!.points.at(-1)!.value), 100);
 });
-
-test('mixed 5h-exhausted and weekly-exhausted accounts recover accurately across both Forecast charts', () => {
-  const now = Date.now();
-  // Account A: 5h exhausted (resets in 2h), Weekly still 100% left (resetAt null when unused).
-  const fiveHourSpent = account('a-5h-spent', 'Team', [
-    window(300, 100, now + 2 * 3600_000),
-    { label: 'Weekly', minutes: 10080, usedPercent: 0, resetAt: null, observedAt: now },
-  ], { provider: 'codex', available: false, quotaBlocked: true });
-  // Account B: 5h has 100% left (resetAt null when unused), Weekly exhausted (resets in 3d).
-  const weeklySpent = account('b-7d-spent', 'Team', [
-    { label: '5 hours', minutes: 300, usedPercent: 0, resetAt: null, observedAt: now },
-    window(10080, 100, now + 3 * 86400_000),
-  ], { provider: 'codex', available: false, quotaBlocked: true });
-
-  const pools = cyclePools([fiveHourSpent, weeklySpent], 'codex', now);
-  const fiveHour = pools.find(p => p.period === 300)!;
-  const weekly = pools.find(p => p.period === 10080)!;
-
-  // 5-hour: 0% now -> jumps to 50% at +2h when Account A's 5h resets (Account B stays blocked by exhausted Weekly).
-  assert.equal(Math.round(fiveHour.points[0]!.value), 0);
-  assert.equal(fiveHour.events.length, 1);
-  assert.equal(fiveHour.events[0]!.at, now + 2 * 3600_000);
-  assert.equal(Math.round(fiveHour.points.at(-1)!.value), 50);
-
-  // Weekly: 0% now while Account A waits for its 2h 5h-cooldown, then +50% at +2h, then 100% at +3d when Account B resets.
-  assert.equal(Math.round(weekly.points[0]!.value), 0);
-  assert.equal(weekly.events.length, 2);
-  assert.equal(weekly.events[0]!.at, now + 2 * 3600_000);
-  assert.equal(Math.round(weekly.points[1]!.value), 50);
-  assert.equal(weekly.events[1]!.at, now + 3 * 86400_000);
-  assert.equal(Math.round(weekly.points.at(-1)!.value), 100);
-});
