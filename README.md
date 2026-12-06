@@ -50,7 +50,7 @@ npm run package
 orca plugin install ./.orca/package
 ```
 
-> **Note**: This plugin declares `trusted-worker` execution with `storage:own`, `settings:own`, and `secrets:own` capabilities. Review the requested permissions when Orca prints the approval fingerprint. Notice `orca-plugin.json` keeps `"id": "cliproxy-usage"` so existing local configurations and secrets carry over without reconfiguration.
+> **Note**: This plugin declares `trusted-worker` execution with `storage:own`, `settings:own`, and `secrets:own` capabilities. Review the requested permissions when Orca prints the approval fingerprint.
 
 Open the panel from **Status Bar** items (`Codex`, `Claude`, `Antigravity`) or run **Quota Forecast: Open** in the Orca command palette (make sure a project workspace is open in Orca).
 

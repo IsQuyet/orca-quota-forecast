@@ -15,7 +15,7 @@ import type { View } from '../src/types.ts';
 import type { JsonValue } from 'orca/host';
 import { strictJson } from './strict-json.ts';
 
-async function withOpenCommand(t: TestContext, outcome: { error?: Error; stdout: string }, action: (worker: TestWorker, host: ReturnType<typeof mockHost>) => Promise<void>, pluginKey = 'local.cliproxy-usage', candidates?: unknown[], responses: { list?: string; opens?: number; capabilities?: readonly string[] } = {}) {
+async function withOpenCommand(t: TestContext, outcome: { error?: Error; stdout: string }, action: (worker: TestWorker, host: ReturnType<typeof mockHost>) => Promise<void>, pluginKey = 'local.quota-forecast', candidates?: unknown[], responses: { list?: string; opens?: number; capabilities?: readonly string[] } = {}) {
   let opens = 0;
   const run = t.mock.method(childProcess, 'execFile', ((...args: any[]) => {
     const expectedCli = fileURLToPath(import.meta.url);
@@ -74,7 +74,7 @@ test('CLI refusal code logs sanitized detail, gives clean workspace guidance, an
 });
 
 test('status and palette command logs dispatch and validated panel-open acknowledgement', async t => {
-  await withOpenCommand(t, { stdout: '{"ok":true,"result":{"kind":"panel","pluginKey":"local.cliproxy-usage","panelId":"usage"}}' }, async worker => {
+  await withOpenCommand(t, { stdout: '{"ok":true,"result":{"kind":"panel","pluginKey":"local.quota-forecast","panelId":"usage"}}' }, async worker => {
     assert.equal(await worker.command('usage.open'), 'Quota Forecast opened');
     assert.ok(worker.logs.includes('Quota Forecast open: started'));
     assert.ok(worker.logs.includes('Quota Forecast open: succeeded'));
@@ -272,18 +272,18 @@ test('Local profile reads Codex and Claude accounts via Orca CLI without config 
 });
 
 
-test('fallback plugin discovery opens non-local cliproxy-usage key when local open is refused', async t => {
+test('fallback plugin discovery opens non-local quota-forecast key when local open is refused', async t => {
   await withOpenCommand(t, {
     error: Object.assign(new Error('not found'), { code: 1 }),
     stdout: JSON.stringify({ ok: false, error: { code: 'not_found', message: 'Plugin not found' } }),
   }, async worker => {
     assert.match(String(await worker.command('usage.open')), /Could not open Quota Forecast panel/);
-  }, 'local.cliproxy-usage', []);
+  }, 'local.quota-forecast', []);
 });
 
 test('usage.openClaude and usage.openCodex deliver targetProvider to new and open panels', async t => {
   await withOpenCommand(t, {
-    stdout: JSON.stringify({ ok: true, result: { kind: 'panel', pluginKey: 'local.cliproxy-usage', panelId: 'usage' } }),
+    stdout: JSON.stringify({ ok: true, result: { kind: 'panel', pluginKey: 'local.quota-forecast', panelId: 'usage' } }),
   }, async worker => {
     await worker.command('usage.openClaude');
     assert.deepEqual(worker.posts.filter(p => p.event === 'usage.provider').at(-1), { event: 'usage.provider', payload: { provider: 'claude' } });

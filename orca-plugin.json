@@ -1,6 +1,6 @@
 {
   "manifestVersion": 2,
-  "id": "cliproxy-usage",
+  "id": "quota-forecast",
   "name": "Quota Forecast",
   "version": "0.2.0",
   "description": "Codex, Claude, and Antigravity quota monitoring, capacity recovery forecast, and Direct CPA management for Orca.",

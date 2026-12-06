@@ -53,8 +53,8 @@ async function cliJson(args: ['plugin', CliOperation, ...string[]], override?: s
 async function resolvePluginKey(override?: string): Promise<string> {
   const listValue = await cliJson(['plugin', 'list'], override);
   const plugins = isObject(listValue) && Array.isArray(listValue.plugins) ? listValue.plugins.filter(isObject) : [];
-  const match = plugins.find(p => typeof p.pluginKey === 'string' && p.pluginKey === 'local.cliproxy-usage')
-    ?? plugins.find(p => typeof p.pluginKey === 'string' && p.pluginKey.endsWith('.cliproxy-usage'));
+  const match = plugins.find(p => typeof p.pluginKey === 'string' && p.pluginKey === 'local.quota-forecast')
+    ?? plugins.find(p => typeof p.pluginKey === 'string' && p.pluginKey.endsWith('.quota-forecast'));
   if (!match || typeof match.pluginKey !== 'string') throw new CliFailure('identity', 'list');
   return match.pluginKey;
 }
@@ -78,7 +78,7 @@ export async function openUsagePanel(
   try {
     let opened: unknown;
     try {
-      opened = await cliJson(['plugin', 'open', 'local.cliproxy-usage', '--panel', 'usage'], override);
+      opened = await cliJson(['plugin', 'open', 'local.quota-forecast', '--panel', 'usage'], override);
     } catch (caught) {
       if (caught instanceof CliFailure && caught.stage === 'cli-refusal' && !isWorkspaceMissingRefusal(caught)) {
         const key = await resolvePluginKey(override);
@@ -88,7 +88,7 @@ export async function openUsagePanel(
       }
     }
     if (!isObject(opened) || opened.kind !== 'panel' || opened.panelId !== 'usage'
-      || typeof opened.pluginKey !== 'string' || !opened.pluginKey.endsWith('.cliproxy-usage')) {
+      || typeof opened.pluginKey !== 'string' || !opened.pluginKey.endsWith('.quota-forecast')) {
       throw new CliFailure('response', 'open');
     }
     log('Quota Forecast open: succeeded');
