@@ -123,7 +123,7 @@ export default async function activate(orca: OrcaWorkerApi) {
     const view = controller.view();
     if (view.selectedHost && !view.snapshot?.rejected && now - lastBackgroundPollAt >= ACTIVE_POLL_MS) {
       lastBackgroundPollAt = now;
-      void controller.refresh(false, true);
+      void controller.refresh(false, false);
     }
     const targetProvider = pendingProvider && now - pendingProviderAt <= 15000 ? pendingProvider : null;
     pendingProvider = null;
@@ -135,7 +135,7 @@ export default async function activate(orca: OrcaWorkerApi) {
     const view = controller.view();
     if (!view.selectedHost || view.snapshot?.rejected) return view;
     lastBackgroundPollAt = Date.now();
-    return controller.refresh(false, true);
+    return controller.refresh(false, false);
   });
   handle('usage.details', (input, { signal }) => { const force = params(input).force === true; return controller.details(target(input), signal, force); });
   handle('usage.toggle', (input, { signal }) => {
@@ -245,7 +245,7 @@ export default async function activate(orca: OrcaWorkerApi) {
     const interval = active ? ACTIVE_POLL_MS : IDLE_POLL_MS;
     if (now - lastBackgroundPollAt < interval) return;
     lastBackgroundPollAt = now;
-    void controller.refresh(false, active);
+    void controller.refresh(false, false);
     update();
   }, ACTIVE_POLL_MS);
   timer.unref();

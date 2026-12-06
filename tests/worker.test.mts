@@ -364,3 +364,41 @@ test('usage.openClaude and usage.openCodex deliver targetProvider to new and ope
     assert.equal(agyState.targetProvider, 'antigravity');
   });
 });
+
+test('usage.foreground reuses 3-minute quota cache while usage.refresh forces quota refresh', async t => {
+  let quotaCalls = 0;
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/credentials')) {
+      return new Response(JSON.stringify({ files: [{ id: 'a', auth_index: 'auth-1', name: 'a.json', provider: 'codex', status: 'active', disabled: false }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.endsWith('/requests/api-call')) {
+      quotaCalls++;
+      return new Response(JSON.stringify({
+        status_code: 200,
+        body: JSON.stringify({ plan_type: 'plus', rate_limit: { primary_window: { used_percent: 25, reset_at: Math.floor((Date.now() + 7200_000) / 1000), limit_window_seconds: 18000 } } }),
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ credits: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  });
+  const host = mockHost({
+    capabilities: ['storage:own', 'settings:own', 'secrets:own'],
+    settings: { profiles: '[]' },
+    results: { 'secrets.protection': { status: 'os-keyring' } },
+  });
+  const worker = await mountWorker(workerModule, { host });
+  try {
+    await worker.request('usage.configureDirect', { id: 'remote', label: 'Remote CPA', baseUrl: 'https://cpa.example.test', apiKey: 'test-key', saveOnly: true });
+    await worker.request('usage.selectHost', { id: 'remote' });
+    const afterSelect = quotaCalls;
+    assert.ok(afterSelect >= 1);
+
+    await worker.request('usage.foreground');
+    assert.equal(quotaCalls, afterSelect);
+
+    await worker.request('usage.refresh');
+    assert.ok(quotaCalls > afterSelect);
+  } finally {
+    await worker.deactivate();
+  }
+});

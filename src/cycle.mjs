@@ -92,7 +92,7 @@ export function cyclePools(accounts, provider, now = Date.now()) {
     }
   }
   return [...grouped.values()]
-    .sort((a, b) => (a.group ?? '').localeCompare(b.group ?? '') || a.period - b.period)
+    .sort((a, b) => (b.group ?? '').localeCompare(a.group ?? '') || a.period - b.period)
     .map(pool => projectPool(pool, now));
 }
 

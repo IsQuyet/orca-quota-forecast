@@ -331,7 +331,7 @@ test('Antigravity status text prioritizes shortest constrained model-group pool 
     ];
     const value = summary('antigravity', snapshot, { mode: 'compact' }, 'Local', now);
     assert.equal(value.text, 'Antigravity · 20% 5h · 1h30m');
-    assert.equal(value.tooltip, 'Antigravity 1/1 available · Claude & GPT 5h: 20% left · resets in 1h30m · Gemini Models 5h: 90% left · resets in 2h · Gemini Models 7d: 95% left · resets in 4d');
+    assert.equal(value.tooltip, 'Antigravity 1/1 available · Gemini Models 5h: 90% left · resets in 2h · Gemini Models 7d: 95% left · resets in 4d · Claude & GPT 5h: 20% left · resets in 1h30m');
   } finally { controller.dispose(); }
 });
 
@@ -934,4 +934,47 @@ test('includeLocal defaults off and overlays Local read-only accounts onto Direc
     assert.equal(remoteWithLocalErr.snapshot!.error, undefined);
     assert.equal(remoteWithLocalErr.snapshot!.localWarning, 'Orca CLI unavailable');
   } finally { controller.dispose(); }
+});
+
+test('persists snapshots and rich quotas across restart while keeping 3-minute cache intact', async () => {
+  const directProfiles = parseProfiles(JSON.stringify([{ id: 'remote', label: 'Remote', transport: 'direct', baseUrl: 'https://cpa.example.test' }]));
+  const store = memory();
+  let batchCalls = 0;
+  const now = Date.now();
+  const makeTransport = () => async (request: CollectorRequest): Promise<CollectorResult> => {
+    if (request.operation === 'quota-batch') {
+      batchCalls++;
+      return {
+        accounts: [structuredClone(account)],
+        observedAt: now,
+        quotaObservations: [{ identity: structuredClone(account.identity), rich: { windows: [{ id: 'weekly', label: 'Weekly', minutes: 10080, usedPercent: 33, resetAt: now + 86400_000, observedAt: now }], observedAt: now } }],
+      };
+    }
+    return { accounts: [structuredClone(account)], observedAt: now };
+  };
+
+  const first = new Controller(directProfiles, store, makeTransport());
+  await first.initialize();
+  await first.select('remote');
+  assert.equal(batchCalls, 1);
+  assert.equal(first.view().snapshot!.accounts[0]!.rich!.windows[0]!.usedPercent, 33);
+  first.dispose();
+
+  // Wait for store writes then restart cleanly into a fresh Controller.
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const second = new Controller(directProfiles, store, makeTransport());
+  await second.initialize();
+  try {
+    const restored = second.view().snapshot!;
+    assert.equal(restored.accounts.length, 1);
+    assert.equal(restored.observedAt, now);
+    assert.equal(restored.accounts[0]!.rich!.windows[0]!.usedPercent, 33);
+
+    // Idle/foreground refresh within 3 minutes reuses persisted rich cache without extra quota-batch calls.
+    await second.refresh(false, false);
+    assert.equal(batchCalls, 1);
+    // Explicit forced refresh still runs quota-batch.
+    await second.refresh(true);
+    assert.equal(batchCalls, 2);
+  } finally { second.dispose(); }
 });

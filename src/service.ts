@@ -115,6 +115,36 @@ export class Controller {
       this.preferences.mode = value.mode === 'detailed' ? 'detailed' : 'compact';
       this.preferences.includeLocal = value.includeLocal === true;
     }
+    const cached = await this.store.get('cachedSnapshots');
+    if (cached && typeof cached === 'object' && !Array.isArray(cached)) {
+      const knownRevisions = new Set([
+        ...this.profiles.map(p => p.revision),
+        ...Object.keys(this.journals),
+        this.localProfile().revision,
+      ]);
+      for (const [revision, raw] of Object.entries(cached)) {
+        if (!knownRevisions.has(revision) || !raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+        const entry = raw as { accounts?: unknown; observedAt?: unknown; rich?: unknown };
+        if (!Array.isArray(entry.accounts)) continue;
+        const profile = this.profiles.find(p => p.revision === revision)
+          ?? this.journals[revision]?.profile
+          ?? (revision === this.localProfile().revision ? this.localProfile() : undefined);
+        if (!profile) continue;
+        const conn = this.connection(profile);
+        conn.accounts = structuredClone(entry.accounts) as Account[];
+        conn.observedAt = typeof entry.observedAt === 'number' && Number.isFinite(entry.observedAt) ? entry.observedAt : null;
+        if (Array.isArray(entry.rich)) {
+          for (const item of entry.rich) {
+            if (!Array.isArray(item) || item.length !== 2 || typeof item[0] !== 'string') continue;
+            const richEntry = item[1] as { value?: unknown; fetchedAt?: unknown };
+            if (!richEntry || typeof richEntry !== 'object' || typeof richEntry.fetchedAt !== 'number' || !Number.isFinite(richEntry.fetchedAt)) continue;
+            const value = richEntry.value as Rich | undefined;
+            if (!value || typeof value !== 'object' || !Array.isArray(value.windows)) continue;
+            conn.rich.set(item[0], { value: structuredClone(value), fetchedAt: richEntry.fetchedAt });
+          }
+        }
+      }
+    }
   }
 
   onChange(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
@@ -124,6 +154,19 @@ export class Controller {
     const result = this.persistTail.then(() => this.store.set('connections', copy)).catch(() => { throw new OperationFailure('storage'); });
     this.persistTail = result.catch(() => {});
     return result;
+  }
+  private persistCache() {
+    const knownRevisions = new Set([...this.profiles.map(p => p.revision), this.localProfile().revision]);
+    const copy: Record<string, { accounts: Account[]; observedAt: number | null; rich: [string, { value: Rich; fetchedAt: number }][] }> = {};
+    for (const [revision, conn] of this.connections) {
+      if (!knownRevisions.has(revision) || (!conn.accounts.length && conn.observedAt === null)) continue;
+      copy[revision] = {
+        accounts: structuredClone(conn.accounts),
+        observedAt: conn.observedAt,
+        rich: structuredClone([...conn.rich.entries()]),
+      };
+    }
+    this.persistTail = this.persistTail.then(() => this.store.set('cachedSnapshots', copy)).catch(() => {});
   }
 
   private report(operation: 'read' | 'rich', stage: 'queue' | 'transport' | 'apply' | 'reconcile' | 'rich', error: unknown, started: number) {
@@ -260,6 +303,7 @@ export class Controller {
     connection.observedAt = result.observedAt ?? null;
     connection.error = undefined;
     connection.retryAt = 0;
+    this.persistCache();
     this.changed();
   }
 
@@ -301,6 +345,7 @@ export class Controller {
             if (!account) continue;
             connection.rich.set(account.key, { value: mergeRich(connection.rich.get(account.key)?.value, observation.rich), fetchedAt: Date.now() });
           }
+          this.persistCache();
           this.changed();
         }
       } catch (error) {
@@ -389,6 +434,7 @@ export class Controller {
         stage = 'rich';
         if (result.rich && epoch === connection.epoch && !connection.journal.rejected) {
           connection.rich.set(account.key, { value: mergeRich(connection.rich.get(account.key)?.value, result.rich), fetchedAt: Date.now() });
+          this.persistCache();
           this.changed();
         }
       } catch (error) {

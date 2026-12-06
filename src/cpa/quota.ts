@@ -77,6 +77,7 @@ function providerWindows(provider: string, body: JsonObject, observedAt: number)
         if (object(bucket)) collectBucket(bucket, antigravityGroupLabel(bucket.displayName), idx);
       }
     }
+    result.sort((a, b) => (b.group ?? '').localeCompare(a.group ?? '') || (a.minutes ?? 1e9) - (b.minutes ?? 1e9));
   }
   return result;
 }
