@@ -6,7 +6,7 @@ import type { Account, CollectorRequest, CollectorResult, Window } from './types
 
 type JsonRecord = Record<string, unknown>;
 
-const PROVIDERS = ['codex', 'claude'] as const;
+const PROVIDERS = ['codex', 'claude', 'antigravity'] as const;
 const MAX_OUTPUT = 1024 * 1024;
 const TIMEOUT_MS = 15000;
 
@@ -34,7 +34,7 @@ function timestampMs(value: unknown): number | null {
   return null;
 }
 
-function normalizePlan(provider: 'codex' | 'claude', ...candidates: unknown[]): string | null {
+function normalizePlan(provider: 'codex' | 'claude' | 'antigravity', ...candidates: unknown[]): string | null {
   for (const raw of candidates) {
     const label = cleanText(raw, 80);
     if (!label) continue;
@@ -42,38 +42,74 @@ function normalizePlan(provider: 'codex' | 'claude', ...candidates: unknown[]): 
     if (provider === 'codex') {
       const mapped = ({ pro: 'Pro 200', prolite: 'Pro 100', promax: 'Pro 500', plus: 'Plus', team: 'Team', free: 'Free' } as Record<string, string>)[lower];
       if (mapped) return mapped;
-    } else {
+    } else if (provider === 'claude') {
       if (lower.includes('20x')) return 'Max 20x';
       if (lower.includes('5x')) return 'Max 5x';
       if (lower === 'claude_max' || lower === 'max') return 'Max';
       if (lower === 'claude_pro' || lower === 'pro') return 'Pro';
       if (lower === 'claude_team' || lower === 'team') return 'Team';
       if (lower === 'claude_enterprise' || lower === 'enterprise') return 'Enterprise';
+    } else {
+      if (lower.includes('ultra')) return 'Google AI Ultra';
+      if (lower.includes('pro')) return 'Google AI Pro';
+      if (lower.includes('business') || lower.includes('enterprise')) return 'Business';
+      if (lower.includes('personal') || lower.includes('free')) return 'Personal';
     }
     return label;
   }
   return null;
 }
 
-function buildWindow(id: string, label: string, raw: unknown, fallbackMinutes: number, observedAt: number): Window | null {
+function normalizeBucketGroup(raw: unknown): string | null {
+  const g = cleanText(raw, 80);
+  if (!g) return null;
+  if (/claude.*gpt|gpt.*claude/i.test(g)) return 'Claude & GPT';
+  if (/gemini/i.test(g)) return 'Gemini Models';
+  return g;
+}
+
+function inferMinutes(minutes: number | null, name: string | null): number | null {
+  if (minutes !== null && minutes > 0) return minutes;
+  if (!name) return null;
+  if (/five\s*hour|5\s*h/i.test(name)) return 300;
+  if (/weekly|7\s*d/i.test(name)) return 10080;
+  if (/monthly|30\s*d/i.test(name)) return 43200;
+  return null;
+}
+
+function buildWindow(id: string, label: string, raw: unknown, fallbackMinutes: number | null, observedAt: number, group?: string | null): Window | null {
   if (!isRecord(raw)) return null;
   const used = finiteNumber(raw.usedPercent);
   const resetAt = timestampMs(raw.resetsAt);
-  const minutes = finiteNumber(raw.windowMinutes) ?? fallbackMinutes;
+  const minutes = inferMinutes(finiteNumber(raw.windowMinutes), label) ?? fallbackMinutes;
   if (used === null && resetAt === null) return null;
   return {
     id,
+    ...(group ? { group } : {}),
     label,
     usedPercent: used === null ? null : Math.max(0, Math.min(100, used)),
     resetAt,
     observedAt,
-    minutes: minutes > 0 ? minutes : fallbackMinutes,
+    ...(minutes && minutes > 0 ? { minutes } : {}),
   };
 }
 
-function extractWindows(provider: 'codex' | 'claude', rl: JsonRecord | null, observedAt: number): Window[] {
+function extractWindows(provider: 'codex' | 'claude' | 'antigravity', rl: JsonRecord | null, observedAt: number): Window[] {
   if (!rl) return [];
   const windows: Window[] = [];
+  if (Array.isArray(rl.buckets) && rl.buckets.length) {
+    for (const [index, bucket] of rl.buckets.slice(0, 30).entries()) {
+      if (!isRecord(bucket)) continue;
+      const group = normalizeBucketGroup(bucket.group);
+      const name = cleanText(bucket.windowName, 80) ?? cleanText(bucket.name, 80) ?? `Window ${index + 1}`;
+      const minutes = inferMinutes(finiteNumber(bucket.windowMinutes), `${name} ${cleanText(bucket.name, 80) ?? ''}`);
+      const slug = group ? group.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') : 'bucket';
+      const w = buildWindow(`${slug}-${minutes ?? index}`, name, bucket, minutes, observedAt, group);
+      if (w) windows.push(w);
+    }
+    windows.sort((a, b) => (b.group ?? '').localeCompare(a.group ?? '') || (a.minutes ?? 1e9) - (b.minutes ?? 1e9));
+    if (windows.length) return windows;
+  }
   const session = buildWindow(
     provider === 'claude' ? 'five_hour' : 'primary_window',
     '5 hours',
@@ -92,15 +128,6 @@ function extractWindows(provider: 'codex' | 'claude', rl: JsonRecord | null, obs
   if (weekly) windows.push(weekly);
   const monthly = buildWindow('monthly', 'Monthly', rl.monthly, 43200, observedAt);
   if (monthly) windows.push(monthly);
-  if (!windows.length && Array.isArray(rl.buckets)) {
-    for (const [index, bucket] of rl.buckets.slice(0, 20).entries()) {
-      if (!isRecord(bucket)) continue;
-      const mins = finiteNumber(bucket.windowMinutes) ?? 0;
-      const name = cleanText(bucket.windowName, 80) ?? cleanText(bucket.name, 80) ?? `Window ${index + 1}`;
-      const w = buildWindow(`bucket-${index}`, name, bucket, mins || 10080, observedAt);
-      if (w) windows.push(w);
-    }
-  }
   return windows;
 }
 
@@ -111,18 +138,22 @@ export function mapOrcaAccounts(result: JsonRecord, now = Date.now()): Account[]
   for (const provider of PROVIDERS) {
     const section = isRecord(result[provider]) ? result[provider] : {};
     const managed = Array.isArray(section.accounts) ? section.accounts.filter(isRecord) : [];
-    const activeId = cleanText(section.activeAccountId, 256);
+    const activeId = cleanText(section.activeAccountId ?? section.selectedAccountId, 256);
     const activeRl = isRecord(rateLimits[provider]) ? rateLimits[provider] : null;
-    const inactiveKey = provider === 'codex' ? 'inactiveCodexAccounts' : 'inactiveClaudeAccounts';
-    const inactiveList = Array.isArray(rateLimits[inactiveKey]) ? rateLimits[inactiveKey].filter(isRecord) : [];
-    const inactiveById = new Map<string, JsonRecord>();
-    for (const item of inactiveList) {
+    const perAccountKey = provider === 'codex'
+      ? 'inactiveCodexAccounts'
+      : provider === 'claude'
+        ? 'inactiveClaudeAccounts'
+        : 'antigravityAccounts';
+    const accountRlList = Array.isArray(rateLimits[perAccountKey]) ? rateLimits[perAccountKey].filter(isRecord) : [];
+    const rlById = new Map<string, JsonRecord>();
+    for (const item of accountRlList) {
       const accountId = cleanText(item.accountId, 256);
-      if (accountId) inactiveById.set(accountId, item);
+      if (accountId) rlById.set(accountId, item);
     }
 
     const entries: (JsonRecord & { __isSystem?: boolean })[] = [...managed];
-    const hasSystemRl = Boolean(activeRl && (activeRl.session || activeRl.weekly || activeRl.monthly || activeRl.status === 'ok'));
+    const hasSystemRl = provider !== 'antigravity' && Boolean(activeRl && (activeRl.session || activeRl.weekly || activeRl.monthly || activeRl.status === 'ok'));
     if (activeId === null && (isRecord(section.systemDefault) || hasSystemRl)) {
       const sys = isRecord(section.systemDefault) ? section.systemDefault : {};
       const sysMeta = isRecord(activeRl?.usageMetadata) ? activeRl.usageMetadata : {};
@@ -139,10 +170,12 @@ export function mapOrcaAccounts(result: JsonRecord, now = Date.now()): Account[]
       const id = cleanText(entry.id, 256);
       if (!id) continue;
       const isSystem = entry.__isSystem === true;
-      const isActive = isSystem || (activeId !== null && activeId === id);
-      const inactiveRecord = !isActive ? inactiveById.get(id) : undefined;
-      const rl = isActive ? activeRl : (isRecord(inactiveRecord?.rateLimits) ? inactiveRecord.rateLimits : null);
-      const observedAt = timestampMs(rl?.updatedAt ?? inactiveRecord?.updatedAt) ?? now;
+      const accountRecord = rlById.get(id);
+      const isActive = isSystem || (activeId !== null && activeId === id) || accountRecord?.active === true;
+      const rl = isRecord(accountRecord?.rateLimits)
+        ? accountRecord.rateLimits
+        : (isActive ? activeRl : null);
+      const observedAt = timestampMs(rl?.updatedAt ?? accountRecord?.updatedAt ?? entry.updatedAt) ?? now;
       const windows = extractWindows(provider, rl, observedAt);
       const meta = isRecord(rl?.usageMetadata) ? rl.usageMetadata : {};
       const plan = normalizePlan(
@@ -151,6 +184,7 @@ export function mapOrcaAccounts(result: JsonRecord, now = Date.now()): Account[]
         entry.subscriptionType,
         meta.planType,
         meta.subscriptionType,
+        entry.authMethod,
         entry.workspaceLabel,
       );
       const rlStatus = cleanText(rl?.status, 80)?.toLowerCase() ?? 'ok';

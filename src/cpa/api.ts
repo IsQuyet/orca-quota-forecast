@@ -65,12 +65,12 @@ function responseHeader(headers: unknown, name: string): unknown {
   return entry?.[1];
 }
 
-export async function apiCall(baseUrl: string, key: string, entry: JsonObject, url: string, headers: Record<string, string>, signal?: AbortSignal, fetcher?: ApiFetch): Promise<JsonObject> {
+export async function apiCall(baseUrl: string, key: string, entry: JsonObject, url: string, headers: Record<string, string>, signal?: AbortSignal, fetcher?: ApiFetch, data?: JsonObject): Promise<JsonObject> {
   const authIndex = text(entry.auth_index ?? entry.authIndex, 256);
   if (!authIndex) throw new DirectFailure('schema');
   const outer = await requestJson(baseUrl, key, '/requests/api-call', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ auth_index: authIndex, method: 'GET', url, header: headers }),
+    body: JSON.stringify({ auth_index: authIndex, method: data ? 'POST' : 'GET', url, header: headers, ...(data ? { data: JSON.stringify(data) } : {}) }),
   }, signal, fetcher);
   if (!object(outer) || !Number.isInteger(outer.status_code) || typeof outer.body !== 'string' || outer.body.length > MAX_RESPONSE_BYTES) throw new DirectFailure('schema');
   const status = outer.status_code as number;

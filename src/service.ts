@@ -239,7 +239,7 @@ export class Controller {
     if (connection.journal.rejected) return;
     if (connection.quotaRead) { await connection.quotaRead; return; }
     const now = Date.now();
-    const accounts = connection.accounts.filter(account => account.disabled !== true && (account.provider === 'codex' || account.provider === 'claude'));
+    const accounts = connection.accounts.filter(account => account.disabled !== true && (account.provider === 'codex' || account.provider === 'claude' || account.provider === 'antigravity'));
     const pending = accounts.filter(account => {
       const cached = connection.rich.get(account.key);
       if (!cached || force) return true;

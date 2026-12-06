@@ -143,3 +143,62 @@ test('mapOrcaAccounts ignores malformed entries safely', () => {
   const empty = mapOrcaAccounts({ codex: { accounts: [null, {}], activeAccountId: null }, claude: {}, rateLimits: {} }, 1000);
   assert.deepEqual(empty, []);
 });
+
+test('mapOrcaAccounts maps Antigravity accounts and grouped model buckets without merging model groups', () => {
+  const now = Date.now();
+  const future5h = new Date(now + 2 * 3600_000).toISOString();
+  const future7d = new Date(now + 4 * 86400_000).toISOString();
+  const accounts = mapOrcaAccounts({
+    codex: { accounts: [], activeAccountId: null },
+    claude: { accounts: [], activeAccountId: null },
+    antigravity: {
+      accounts: [
+        { id: 'agy-1', email: 'agy1@example.test', authMethod: 'oauth-personal', updatedAt: now },
+        { id: 'agy-2', email: 'agy2@example.test', authMethod: 'oauth-business', updatedAt: now },
+      ],
+      activeAccountId: 'agy-1',
+    },
+    rateLimits: {
+      antigravityAccounts: [
+        {
+          accountId: 'agy-1',
+          active: true,
+          rateLimits: {
+            status: 'ok',
+            updatedAt: now,
+            buckets: [
+              { name: 'Gemini Models · Five Hour', group: 'Gemini Models', windowName: 'Five Hour Limit Remaining', windowMinutes: 300, usedPercent: 20, resetsAt: future5h },
+              { name: 'Gemini Models · Weekly', group: 'Gemini Models', windowName: 'Weekly Limit Remaining', windowMinutes: 10080, usedPercent: 10, resetsAt: future7d },
+              { name: 'Claude and GPT models · Five Hour', group: 'Claude and GPT models', windowName: 'Five Hour Limit Remaining', windowMinutes: 300, usedPercent: 100, resetsAt: future5h },
+              { name: 'Claude and GPT models · Weekly', group: 'Claude and GPT models', windowName: 'Weekly Limit Remaining', windowMinutes: 10080, usedPercent: 50, resetsAt: future7d },
+            ],
+          },
+        },
+        {
+          accountId: 'agy-2',
+          active: false,
+          rateLimits: {
+            status: 'ok',
+            updatedAt: now,
+            buckets: [
+              { name: 'Gemini Models · Five Hour', group: 'Gemini Models', windowName: 'Five Hour Limit Remaining', windowMinutes: 300, usedPercent: 0, resetsAt: future5h },
+            ],
+          },
+        },
+      ],
+    },
+  }, now);
+
+  assert.equal(accounts.length, 2);
+  assert.equal(accounts[0]!.provider, 'antigravity');
+  assert.equal(accounts[0]!.plan, 'Personal');
+  assert.equal(accounts[0]!.windows.length, 4);
+  assert.deepEqual(accounts[0]!.windows.map(w => `${w.group}:${w.minutes}`), [
+    'Gemini Models:300',
+    'Gemini Models:10080',
+    'Claude & GPT:300',
+    'Claude & GPT:10080',
+  ]);
+  assert.equal(accounts[1]!.plan, 'Business');
+  assert.equal(accounts[1]!.windows.length, 1);
+});

@@ -189,3 +189,42 @@ test('direct 429 without Retry-After header does not fabricate a lockout timer',
   assert.equal(result.rich?.retryAt, undefined);
   assert.match(result.rich?.error ?? '', /limit/i);
 });
+
+test('Direct CPA Antigravity quota refresh posts project_id and separates grouped buckets', async () => {
+  const agyCreds = [{ id: 'agy.json', auth_index: 'agy-1', name: 'agy.json', provider: 'antigravity', email: 'agy@example.test', project_id: 'proj-123', status: 'active', disabled: false }];
+  let apiCallPayload: any = null;
+  const fetcher: typeof fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith('/credentials')) return jsonResponse({ files: agyCreds });
+    apiCallPayload = JSON.parse(String(init?.body ?? '{}'));
+    return jsonResponse({
+      status_code: 200,
+      body: JSON.stringify({
+        groups: [
+          {
+            displayName: 'Gemini Models',
+            buckets: [
+              { bucketId: 'g-5h', window: '5h', remainingFraction: 0.75, resetTime: '2026-12-06T16:00:00Z' },
+              { bucketId: 'g-7d', window: 'weekly', remainingFraction: 0.9, resetTime: '2026-12-10T00:00:00Z' },
+            ],
+          },
+          {
+            displayName: 'Claude and GPT models',
+            buckets: [
+              { bucketId: 'c-5h', window: '5h', remainingFraction: 0.25, resetTime: '2026-12-06T16:00:00Z' },
+            ],
+          },
+        ],
+      }),
+    });
+  };
+  const result = await runDirect({ profile: directProfile(), operation: 'rich', identity: { name: 'agy.json', authIndex: 'agy-1' } }, 'management-key', undefined, fetcher);
+  assert.equal(apiCallPayload.method, 'POST');
+  assert.equal(apiCallPayload.data, JSON.stringify({ project: 'proj-123' }));
+  assert.equal(result.rich?.windows.length, 3);
+  assert.deepEqual(result.rich?.windows.map(w => `${w.group}:${w.minutes}:${Math.round(w.usedPercent ?? -1)}`), [
+    'Gemini Models:300:25',
+    'Gemini Models:10080:10',
+    'Claude & GPT:300:75',
+  ]);
+});
