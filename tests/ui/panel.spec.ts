@@ -32,9 +32,17 @@ test('shipped Orca dark and light tokens set panel surface and color-scheme', as
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
 });
 
+test('Forecast tab opens by default on initial load', async ({ page }) => {
+  await fixture(page);
+  await expect(page.getByRole('tab', { name: 'Forecast', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Accounts', exact: true })).toHaveAttribute('aria-selected', 'false');
+  await expect(page.locator('.forecast-page')).toBeVisible();
+});
+
 test('in-place host theme updates preserve detail state, scroll, and focus', async ({ page }) => {
   await page.setViewportSize({ width: 297, height: 620 });
   await fixture(page);
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   const row = page.locator('[data-account="entry-8"]');
   await row.scrollIntoViewIfNeeded();
   const scroll = await page.locator('main').evaluate(node => node.scrollTop);
@@ -64,6 +72,7 @@ test('in-place host theme updates preserve detail state, scroll, and focus', asy
 
 test('single top bar, bottom tab bar, and detail navigation restore scroll and focus', async ({ page }) => {
   await fixture(page);
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await expect(page.locator('header')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Compact', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Detailed', exact: true })).toHaveCount(0);
@@ -84,6 +93,7 @@ test('single top bar, bottom tab bar, and detail navigation restore scroll and f
 
 test('keyboard Enter opens details; hostile labels and errors remain safe text', async ({ page }) => {
   await fixture(page);
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   const row = page.locator('[data-account="entry-0"]');
   await row.focus(); await page.keyboard.press('Enter');
   await expect(page.getByRole('switch', { name: 'Enabled' })).toBeVisible();
@@ -99,6 +109,7 @@ test('keyboard Enter opens details; hostile labels and errors remain safe text',
 
 test('status badges are unified and orthogonal to quota bar colors', async ({ page }) => {
   await fixture(page);
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.evaluate(async () => {
     const host = window as any; const view = await host.orca.plugin.request('usage.state');
     const now = Date.now();
@@ -144,6 +155,7 @@ test('status badges are unified and orthogonal to quota bar colors', async ({ pa
 
 test('accounts display remaining percentages and multi-window bars without mode toggles', async ({ page }) => {
   await fixture(page);
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.evaluate(async () => {
     const host = window as any; const view = await host.orca.plugin.request('usage.state'); const now = Date.now();
     view.snapshot.accounts[1].windows = [
@@ -164,6 +176,7 @@ test('accounts display remaining percentages and multi-window bars without mode 
 
 test('account details format credits, entitlements, restrictions, and omit empty metadata', async ({ page }) => {
   await fixture(page);
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.evaluate(async () => {
     const host = window as any; const view = await host.orca.plugin.request('usage.state'); const now = Date.now();
     const account = view.snapshot.accounts[1];
@@ -193,6 +206,7 @@ test('account details format credits, entitlements, restrictions, and omit empty
 
 test('host switcher popover switches hosts and opens Connections management', async ({ page }) => {
   await fixture(page);
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.getByRole('button', { name: 'Switch host', exact: true }).click();
   await expect(page.getByRole('menu', { name: 'Hosts and connections' })).toBeVisible();
   await page.getByRole('menuitemradio', { name: 'Remote CPA' }).click();
@@ -255,6 +269,7 @@ test('Forecast tab displays all quota periods stacked vertically with multi-colo
     state.snapshot.accounts = [first, second]; host.push(state);
   });
 
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.screenshot({ path: 'test-results/accounts-page-297.png', fullPage: true });
   await page.getByRole('tab', { name: 'Forecast', exact: true }).click();
   await expect(page.locator('.forecast-page')).toBeVisible();
@@ -314,6 +329,7 @@ for (const theme of ['light', 'dark'] as const) {
         host.push(state);
       });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
       if (width === 360 && theme === 'dark') await page.screenshot({ path: 'test-results/accounts-page-360.png', fullPage: true });
       if (width === 297 && theme === 'light') await page.screenshot({ path: 'test-results/light-accounts-297.png', fullPage: true });
 
@@ -340,6 +356,7 @@ for (const theme of ['light', 'dark'] as const) {
 
 test('async toggle focus and error stay attached to account without locking switch', async ({ page }) => {
   await fixture(page);
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.locator('[data-account="entry-1"]').click();
   const toggle = page.getByRole('switch', { name: 'Enabled', exact: true });
   await toggle.focus(); await page.keyboard.press('Space');
@@ -361,6 +378,7 @@ test('async toggle focus and error stay attached to account without locking swit
 
 test('provider tabs allow switching to a provider with zero credentials on Accounts and Forecast', async ({ page }) => {
   await fixture(page);
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.evaluate(async () => {
     const host = window as any; const state = await host.orca.plugin.request('usage.state');
     state.snapshot.accounts = state.snapshot.accounts.map((a: any) => ({ ...a, provider: 'codex' }));
@@ -380,6 +398,7 @@ test('provider tabs allow switching to a provider with zero credentials on Accou
 
 test('pace marker moves right-to-left with remaining time, account cards omit stale hints, and subscription groups collapse cleanly', async ({ page }) => {
   await fixture(page);
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.evaluate(async () => {
     const host = window as any; const state = await host.orca.plugin.request('usage.state'); const now = Date.now();
     const a1 = { ...state.snapshot.accounts[0], key: 'a1', provider: 'codex', plan: 'Pro 200', windows: [{ label: 'Weekly', minutes: 10080, usedPercent: 25, observedAt: now - 300_000, resetAt: now + 80 * 60_000 }] };
@@ -442,6 +461,7 @@ test('targetProvider and usage.provider messages open the clicked status bar pro
 test('Antigravity renders on single-row 297px tabs and separates model groups in Forecast', async ({ page }) => {
   await page.setViewportSize({ width: 297, height: 700 });
   await fixture(page);
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.evaluate(async () => {
     const host = window as any; const state = await host.orca.plugin.request('usage.state'); const now = Date.now();
     state.snapshot.accounts.push({
@@ -530,6 +550,7 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
 test('plan pills scroll cleanly on single row via wheel and floating overlay scrollbar uses zero layout width', async ({ page }) => {
   await page.setViewportSize({ width: 297, height: 380 });
   await fixture(page);
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.evaluate(async () => {
     const host = window as any; const state = await host.orca.plugin.request('usage.state');
     state.snapshot.accounts = ['Free', 'Plus', 'Pro 200', 'Team', 'Enterprise'].map((plan, i) => ({
@@ -592,6 +613,7 @@ test('Detail card balances healthy status pill on left and supports readOnly Loc
   });
 
   await expect(page.locator('#notice')).toContainText('Local unavailable: cli missing');
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.locator('[data-account="entry-0"]').click();
   await expect(page.locator('.detail .account-meta-status .badge-ok')).toHaveText('Ready');
   await expect(page.locator('.detail #enabled')).toBeVisible();
@@ -625,6 +647,7 @@ test('Direct Codex detail shows two-step Use reset credit flow, omits on Local/r
   });
 
   // Hidden on Local host even when resetEntitlements are present.
+  await page.getByRole('tab', { name: 'Accounts', exact: true }).click();
   await page.locator('[data-account="entry-0"]').click();
   await expect(page.locator('.detail')).toContainText('Resets remaining');
   await expect(page.getByRole('button', { name: 'Use reset credit', exact: true })).toHaveCount(0);
