@@ -44,18 +44,18 @@ async function withOpenCommand(t: TestContext, outcome: { error?: Error; stdout:
   }
 }
 
-test('status and palette command rejects a CLI JSON refusal instead of reporting opened', async t => {
+test('status and palette command returns safe guidance without throwing on CLI JSON refusal', async t => {
   for (const stdout of ['{"ok":false,"error":{"code":"unavailable","message":"private response must not be logged"}}', '', '{not JSON}',
     '{"ok":true,"result":{"kind":"panel","pluginKey":"another-plugin","panelId":"usage"}}']) {
     await withOpenCommand(t, { stdout }, async worker => {
-      await assert.rejects(worker.command('usage.open'), /Could not open CLIProxy Usage panel/);
-      assert.ok(worker.logs.includes('CLIProxy Usage open: failed stage=response operation=open'));
+      assert.match(String(await worker.command('usage.open')), /Could not open Quota Forecast panel/);
+      assert.ok(worker.logs.includes('Quota Forecast open: failed stage=response operation=open'));
       assert.ok(!worker.logs.join(' ').includes('private'));
     });
   }
 });
 
-test('CLI refusal code is logged without copying its message and gives a workspace hint', async t => {
+test('CLI refusal code logs sanitized detail, gives clean workspace guidance, and clears pendingProvider', async t => {
   for (const [cliCode, message, expectedLogDetail] of [
     ['no_workspace', 'Workspace missing at C:\\private\\project', 'Workspace missing at [path]'],
     ['invalid_argument', 'Orca shows plugin panels and editors beside an open workspace, and none is showing or could be selected.', 'Orca shows plugin panels and editors beside an open workspace, and none is showing or could be selected.'],
@@ -64,18 +64,20 @@ test('CLI refusal code is logged without copying its message and gives a workspa
       error: Object.assign(new Error('private cli details'), { code: 1 }),
       stdout: JSON.stringify({ ok: false, error: { code: cliCode, message } }),
     }, async worker => {
-      await assert.rejects(worker.command('usage.open'), /Open or switch to a project workspace first to show the CLIProxy Usage panel\./);
-      assert.ok(worker.logs.includes(`CLIProxy Usage open: failed stage=cli-refusal operation=open cliCode=${cliCode} cliDetail="${expectedLogDetail}"`));
+      assert.equal(await worker.command('usage.openClaude'), 'Open or switch to a project workspace first to show the Quota Forecast panel.');
+      assert.ok(worker.logs.includes(`Quota Forecast open: failed stage=cli-refusal operation=open cliCode=${cliCode} cliDetail="${expectedLogDetail}"`));
       assert.ok(!worker.logs.join(' ').includes('C:\\private\\project'));
+      const state = await worker.request('usage.state') as View & { targetProvider?: string };
+      assert.equal(state.targetProvider, undefined);
     });
   }
 });
 
 test('status and palette command logs dispatch and validated panel-open acknowledgement', async t => {
   await withOpenCommand(t, { stdout: '{"ok":true,"result":{"kind":"panel","pluginKey":"local.cliproxy-usage","panelId":"usage"}}' }, async worker => {
-    assert.equal(await worker.command('usage.open'), 'CLIProxy Usage opened');
-    assert.ok(worker.logs.includes('CLIProxy Usage open: started'));
-    assert.ok(worker.logs.includes('CLIProxy Usage open: succeeded'));
+    assert.equal(await worker.command('usage.open'), 'Quota Forecast opened');
+    assert.ok(worker.logs.includes('Quota Forecast open: started'));
+    assert.ok(worker.logs.includes('Quota Forecast open: succeeded'));
     assert.ok(!worker.logs.join(' ').includes('private'));
   });
 });
@@ -86,8 +88,8 @@ test('status and palette command classifies process failures without leaking std
     [{ code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }, 'output-limit'], [{ code: 'private-error-code' }, 'spawn'],
   ] as const) {
     await withOpenCommand(t, { error: Object.assign(new Error('private failure must not be logged'), fields), stdout: 'private output must not be logged' }, async worker => {
-      await assert.rejects(worker.command('usage.open'), /Could not open CLIProxy Usage panel/);
-      assert.ok(worker.logs.some(line => line.startsWith(`CLIProxy Usage open: failed stage=${stage} operation=open`)));
+      assert.match(String(await worker.command('usage.open')), /Could not open Quota Forecast panel/);
+      assert.ok(worker.logs.some(line => line.startsWith(`Quota Forecast open: failed stage=${stage} operation=open`)));
       assert.ok(!worker.logs.join(' ').includes('private'));
     });
   }
@@ -275,7 +277,7 @@ test('fallback plugin discovery opens non-local cliproxy-usage key when local op
     error: Object.assign(new Error('not found'), { code: 1 }),
     stdout: JSON.stringify({ ok: false, error: { code: 'not_found', message: 'Plugin not found' } }),
   }, async worker => {
-    await assert.rejects(worker.command('usage.open'), /Could not open CLIProxy Usage panel/);
+    assert.match(String(await worker.command('usage.open')), /Could not open Quota Forecast panel/);
   }, 'local.cliproxy-usage', []);
 });
 

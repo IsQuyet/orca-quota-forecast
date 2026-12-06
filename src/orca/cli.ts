@@ -65,14 +65,16 @@ function isWorkspaceMissingRefusal(failure?: CliFailure): boolean {
   return failure.cliCode === 'invalid_argument' && /open workspace|none is showing/i.test(failure.cliDetail ?? '');
 }
 
-const WORKSPACE_HINT = 'Open or switch to a project workspace first to show the CLIProxy Usage panel.';
+const WORKSPACE_HINT = 'Open or switch to a project workspace first to show the Quota Forecast panel.';
 
-/** Opens the installed CLIProxy Usage panel via Orca CLI. */
+export type OpenPanelOutcome = { opened: boolean; message: string };
+
+/** Opens the installed Quota Forecast panel via Orca CLI without throwing across commands IPC. */
 export async function openUsagePanel(
   log: (message: string) => void,
   override?: string,
-): Promise<string> {
-  log('CLIProxy Usage open: started');
+): Promise<OpenPanelOutcome> {
+  log('Quota Forecast open: started');
   try {
     let opened: unknown;
     try {
@@ -89,8 +91,8 @@ export async function openUsagePanel(
       || typeof opened.pluginKey !== 'string' || !opened.pluginKey.endsWith('.cliproxy-usage')) {
       throw new CliFailure('response', 'open');
     }
-    log('CLIProxy Usage open: succeeded');
-    return 'CLIProxy Usage opened';
+    log('Quota Forecast open: succeeded');
+    return { opened: true, message: 'Quota Forecast opened' };
   } catch (caught) {
     const failure = caught instanceof CliFailure ? caught : undefined;
     const fields = [
@@ -100,12 +102,12 @@ export async function openUsagePanel(
       ...(failure?.cliDetail ? [`cliDetail=${JSON.stringify(failure.cliDetail)}`] : []),
       ...(failure?.exitCode === undefined ? [] : [`exitCode=${failure.exitCode}`]),
     ];
-    log(`CLIProxy Usage open: failed ${fields.join(' ')}`);
-    if (isWorkspaceMissingRefusal(failure)) {
-      throw new Error(WORKSPACE_HINT);
-    }
-    throw new Error(failure?.stage === 'cli-missing'
-      ? 'Orca CLI was not found. Set “Orca CLI path override” in the plugin settings.'
-      : 'Could not open CLIProxy Usage panel');
+    log(`Quota Forecast open: failed ${fields.join(' ')}`);
+    const message = isWorkspaceMissingRefusal(failure)
+      ? WORKSPACE_HINT
+      : failure?.stage === 'cli-missing'
+        ? 'Orca CLI was not found. Set “Orca CLI path override” in the plugin settings.'
+        : 'Could not open Quota Forecast panel. Open a project workspace first and try again.';
+    return { opened: false, message };
   }
 }

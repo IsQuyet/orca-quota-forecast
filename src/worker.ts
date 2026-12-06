@@ -59,10 +59,10 @@ export default async function activate(orca: OrcaWorkerApi) {
         try {
           const status = summary(provider, view.snapshot, view.preferences, host);
           await orca.host.call('statusBar.update', { id: provider, ...status });
-        } catch { orca.log(`Could not update CLIProxy Usage ${provider} status`); }
+        } catch { orca.log(`Could not update Quota Forecast ${provider} status`); }
       }
       orca.panels.post('usage.changed', toJson({ version: view.version }));
-    }).catch(() => { orca.log('Could not publish CLIProxy Usage state'); });
+    }).catch(() => { orca.log('Could not publish Quota Forecast state'); });
   };
   const ACTIVE_POLL_MS = 45000;
   const IDLE_POLL_MS = 180000;
@@ -185,12 +185,9 @@ export default async function activate(orca: OrcaWorkerApi) {
       pendingProviderAt = Date.now();
       orca.panels.post('usage.provider', { provider });
     }
-    try {
-      return await openUsagePanel(message => orca.log(message), cliPathOverride);
-    } catch (error) {
-      pendingProvider = null;
-      throw error;
-    }
+    const outcome = await openUsagePanel(message => orca.log(message), cliPathOverride);
+    if (!outcome.opened) pendingProvider = null;
+    return outcome.message;
   };
   orca.commands.register('usage.open', () => openForProvider());
   orca.commands.register('usage.openCodex', () => openForProvider('codex'));

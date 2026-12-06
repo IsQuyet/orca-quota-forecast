@@ -461,7 +461,7 @@ function renderTabBar() {
   tabbar.replaceChildren();
   if (pageMode !== 'accounts' && pageMode !== 'forecast') return;
   tabbar.setAttribute('role', 'tablist');
-  for (const [mode, label, kind] of [['accounts', 'Accounts', 'accounts'], ['forecast', 'Forecast', 'forecast']]) {
+  for (const [mode, label, kind] of [['forecast', 'Forecast', 'forecast'], ['accounts', 'Accounts', 'accounts']]) {
     const tab = button('', () => {
       if (pageMode === mode) return;
       pageMode = mode;

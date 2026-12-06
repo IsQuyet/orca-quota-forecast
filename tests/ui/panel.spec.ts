@@ -32,8 +32,9 @@ test('shipped Orca dark and light tokens set panel surface and color-scheme', as
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
 });
 
-test('Forecast tab opens by default on initial load', async ({ page }) => {
+test('Forecast tab opens by default on initial load and sits left of Accounts', async ({ page }) => {
   await fixture(page);
+  await expect(page.locator('nav#tabbar [role="tab"]')).toHaveText(['Forecast', 'Accounts']);
   await expect(page.getByRole('tab', { name: 'Forecast', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tab', { name: 'Accounts', exact: true })).toHaveAttribute('aria-selected', 'false');
   await expect(page.locator('.forecast-page')).toBeVisible();
