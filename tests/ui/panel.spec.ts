@@ -265,9 +265,12 @@ test('Forecast tab displays all quota periods stacked vertically with multi-colo
   const selectedBand = weeklyCard.locator('.forecast-band[data-account="entry-1"]');
   const bandBox = (await selectedBand.boundingBox())!;
   await page.mouse.click(bandBox.x + bandBox.width * 0.5, bandBox.y + bandBox.height * 0.94);
-  await expect(weeklyCard.locator('.forecast-hero-unit')).toContainText(/left · /);
-  await expect(weeklyCard.locator('.forecast-hero-unit')).not.toContainText('(in ');
-  await expect(weeklyCard.locator('.forecast-hover-line')).toContainText('Pro 200 · 10% of pool');
+  await expect(weeklyCard.locator('.forecast-hero-value')).toHaveText('10%');
+  await expect(weeklyCard.locator('.forecast-hero-unit')).toHaveText('left');
+  await expect(weeklyCard.locator('.forecast-hover-line')).toHaveCount(0);
+  await expect(weeklyCard.locator('.forecast-guide-y')).toHaveAttribute('visibility', 'visible');
+  await expect(weeklyCard.locator('.forecast-guide-x')).toHaveAttribute('visibility', 'visible');
+  await expect(weeklyCard.locator('.forecast-guide-y-text, .forecast-guide-y text')).toContainText('%');
   await expect(weeklyCard.locator('.forecast-inspector')).toBeVisible();
   await expect(weeklyCard.locator('.forecast-inspector')).toContainText('pro@example.test');
   await expect(weeklyCard.locator('.forecast-inspector')).toContainText('10% left');

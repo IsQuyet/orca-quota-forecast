@@ -618,7 +618,6 @@ dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; fo
 .forecast-readout { text-align: right; flex: none; }
 .forecast-hero-value { font-size: 22px; font-weight: 700; letter-spacing: -0.6px; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .forecast-hero-unit { font-size: 11px; font-weight: 500; color: var(--usage-muted-foreground); margin-left: 3px; }
-.forecast-hover-line { font-size: 11px; color: var(--ios-blue); font-weight: 500; min-height: 15px; margin-top: 2px; }
 
 .forecast-plot { position: relative; }
 .forecast-chart { display: block; width: 100%; height: auto; overflow: visible; }
@@ -694,6 +693,20 @@ dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; fo
   stroke-dasharray: 2 2;
   opacity: 0.5;
   pointer-events: none;
+}
+
+.forecast-axis-pill { pointer-events: none; }
+.forecast-chart[data-has-guides="true"] .forecast-axis-label,
+.forecast-chart[data-has-guides="true"] .forecast-time-label { opacity: 0.22; }
+.forecast-axis-pill-bg {
+  fill: var(--orca-card, var(--ios-surface));
+  stroke: var(--ios-hairline);
+  stroke-width: 1;
+}
+.forecast-axis-pill-text {
+  fill: var(--usage-foreground);
+  font: 600 10px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
 .forecast-axis-label {

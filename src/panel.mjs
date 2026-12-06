@@ -680,10 +680,9 @@ function renderForecastCard(pool) {
   const readout = el('div', undefined, 'forecast-readout');
   const valueLine = el('div');
   const valueNum = el('span', `${nowValue}%`, 'forecast-hero-value');
-  const valueUnit = el('span', 'left now', 'forecast-hero-unit');
+  const valueUnit = el('span', 'left', 'forecast-hero-unit');
   valueLine.append(valueNum, valueUnit);
-  const hoverLine = el('div', '', 'forecast-hover-line');
-  readout.append(valueLine, hoverLine);
+  readout.append(valueLine);
 
   head.append(headLeft, readout);
   card.append(head);
@@ -748,12 +747,33 @@ function renderForecastCard(pool) {
     svg.append(area);
   }
 
-  const guide = document.createElementNS(svg.namespaceURI, 'line');
-  guide.setAttribute('y1', String(plotTop));
-  guide.setAttribute('y2', String(plotBottom));
-  guide.setAttribute('class', 'forecast-guide');
-  guide.setAttribute('visibility', 'hidden');
-  svg.append(guide);
+  const vGuide = document.createElementNS(svg.namespaceURI, 'line');
+  vGuide.setAttribute('y1', String(plotTop));
+  vGuide.setAttribute('y2', String(plotBottom));
+  vGuide.setAttribute('class', 'forecast-guide');
+  vGuide.setAttribute('visibility', 'hidden');
+
+  const hGuide = document.createElementNS(svg.namespaceURI, 'line');
+  hGuide.setAttribute('x1', String(plotLeft));
+  hGuide.setAttribute('x2', String(plotRight));
+  hGuide.setAttribute('class', 'forecast-guide');
+  hGuide.setAttribute('visibility', 'hidden');
+  svg.append(vGuide, hGuide);
+
+  const makeAxisPill = className => {
+    const group = document.createElementNS(svg.namespaceURI, 'g');
+    group.setAttribute('class', `forecast-axis-pill ${className}`);
+    group.setAttribute('visibility', 'hidden');
+    const bg = document.createElementNS(svg.namespaceURI, 'rect');
+    bg.setAttribute('rx', '4');
+    bg.setAttribute('class', 'forecast-axis-pill-bg');
+    const txt = document.createElementNS(svg.namespaceURI, 'text');
+    txt.setAttribute('class', 'forecast-axis-pill-text');
+    group.append(bg, txt);
+    return { group, bg, txt };
+  };
+  const xPill = makeAxisPill('forecast-guide-x');
+  const yPill = makeAxisPill('forecast-guide-y');
 
   let pinnedAccountKey = '';
   let lastClientX = 0;
@@ -762,6 +782,44 @@ function renderForecastCard(pool) {
   const setActiveBand = key => {
     svg.dataset.hasActive = key ? 'true' : 'false';
     for (const area of paths) area.dataset.active = String(area.dataset.account === key);
+  };
+
+  const showAxisPills = (at, value) => {
+    const isNow = at <= pool.points[0].at + 60000;
+    const xLabel = isNow ? 'Now' : formatClockAt(at, pool.points[0].at);
+    const xWidth = Math.max(36, xLabel.length * 6.5 + 14);
+    const cx = Math.max(plotLeft + xWidth / 2, Math.min(plotRight - xWidth / 2, x(at)));
+    xPill.bg.setAttribute('x', String(cx - xWidth / 2));
+    xPill.bg.setAttribute('y', '155');
+    xPill.bg.setAttribute('width', String(xWidth));
+    xPill.bg.setAttribute('height', '15');
+    xPill.txt.setAttribute('x', String(cx));
+    xPill.txt.setAttribute('y', '166');
+    xPill.txt.setAttribute('text-anchor', 'middle');
+    xPill.txt.textContent = xLabel;
+    xPill.group.setAttribute('visibility', 'visible');
+
+    const yLabel = `${Math.round(value)}%`;
+    const yWidth = Math.max(24, yLabel.length * 6.4 + 8);
+    const cy = Math.max(plotTop + 7, Math.min(plotBottom - 7, y(value)));
+    yPill.bg.setAttribute('x', String(Math.max(0, plotLeft - 4 - yWidth)));
+    yPill.bg.setAttribute('y', String(cy - 7));
+    yPill.bg.setAttribute('width', String(yWidth));
+    yPill.bg.setAttribute('height', '14');
+    yPill.txt.setAttribute('x', String(plotLeft - 7));
+    yPill.txt.setAttribute('y', String(cy + 3.5));
+    yPill.txt.setAttribute('text-anchor', 'end');
+    yPill.txt.textContent = yLabel;
+    yPill.group.setAttribute('visibility', 'visible');
+    svg.dataset.hasGuides = 'true';
+  };
+
+  const hideGuides = () => {
+    svg.dataset.hasGuides = 'false';
+    vGuide.setAttribute('visibility', 'hidden');
+    hGuide.setAttribute('visibility', 'hidden');
+    xPill.group.setAttribute('visibility', 'hidden');
+    yPill.group.setAttribute('visibility', 'hidden');
   };
 
   const positionInspector = (clientX, clientY) => {
@@ -812,33 +870,27 @@ function renderForecastCard(pool) {
       ?? [...point.segments].reverse().find(item => item.contribution > 0)
       ?? point.segments[0];
     setActiveBand(targetKey || segment?.key || '');
-    guide.setAttribute('x1', String(x(at)));
-    guide.setAttribute('x2', String(x(at)));
-    guide.setAttribute('visibility', 'visible');
-
-    const isNow = at <= pool.points[0].at + 60000;
-    valueNum.textContent = `${Math.round(point.value)}%`;
-    valueUnit.textContent = isNow ? 'left now' : `left · ${formatClockAt(at, pool.points[0].at)}`;
-    hoverLine.textContent = segment ? `${segment.plan} · ${Math.round(segment.contribution)}% of pool` : '';
+    const px = x(at);
+    const py = y(point.value);
+    vGuide.setAttribute('x1', String(px));
+    vGuide.setAttribute('x2', String(px));
+    vGuide.setAttribute('visibility', 'visible');
+    hGuide.setAttribute('y1', String(py));
+    hGuide.setAttribute('y2', String(py));
+    hGuide.setAttribute('visibility', 'visible');
+    showAxisPills(at, point.value);
     renderInspector(segment, at, clientX, clientY);
   };
 
   const resetInspect = () => {
+    hideGuides();
     if (pinnedAccountKey) {
-      guide.setAttribute('visibility', 'hidden');
       const segment = pool.points[0].segments.find(item => item.key === pinnedAccountKey);
       setActiveBand(pinnedAccountKey);
-      valueNum.textContent = `${nowValue}%`;
-      valueUnit.textContent = 'left now';
-      hoverLine.textContent = segment ? `${segment.plan} · ${Math.round(segment.contribution)}% of pool` : '';
       renderInspector(segment, pool.points[0].at, lastClientX || null, lastClientY);
       return;
     }
-    guide.setAttribute('visibility', 'hidden');
     setActiveBand('');
-    valueNum.textContent = `${nowValue}%`;
-    valueUnit.textContent = 'left now';
-    hoverLine.textContent = '';
     renderInspector(null, pool.points[0].at);
   };
 
@@ -896,6 +948,7 @@ function renderForecastCard(pool) {
     svg.append(text);
   }
 
+  svg.append(xPill.group, yPill.group);
   plot.append(svg, inspector);
   card.append(plot);
 
