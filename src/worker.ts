@@ -64,13 +64,26 @@ export default async function activate(orca: OrcaWorkerApi) {
       orca.panels.post('usage.changed', toJson({ version: view.version }));
     }).catch(() => { orca.log('Could not publish CLIProxy Usage state'); });
   };
+  const ACTIVE_POLL_MS = 45000;
+  const IDLE_POLL_MS = 180000;
+  let lastPanelActivityAt = 0;
+  let lastBackgroundPollAt = Date.now();
   const unsubscribe = controller.onChange(update);
   const handle = (name: string, action: (input: JsonValue | undefined, context: PanelRequestContext) => unknown) => {
-    orca.panels.handle(name, async (input, context) => toJson(await action(input, context)));
+    orca.panels.handle(name, async (input, context) => {
+      lastPanelActivityAt = Date.now();
+      return toJson(await action(input, context));
+    });
   };
   handle('usage.state', () => controller.view());
   handle('usage.selectHost', input => controller.select(params(input).id));
   handle('usage.refresh', () => controller.refresh(true));
+  handle('usage.foreground', () => {
+    const view = controller.view();
+    if (!view.selectedHost || view.snapshot?.rejected) return view;
+    lastBackgroundPollAt = Date.now();
+    return controller.refresh(false);
+  });
   handle('usage.details', (input, { signal }) => { const force = params(input).force === true; return controller.details(target(input), signal, force); });
   handle('usage.toggle', (input, { signal }) => {
     const { disabled } = params(input);
@@ -138,7 +151,14 @@ export default async function activate(orca: OrcaWorkerApi) {
     try { controller.replaceProfiles(parseProfiles(await orca.settings.get('profiles'))); }
     catch (caught) { controller.replaceProfiles([], caught instanceof Error ? caught.message : 'Invalid profiles'); }
   });
-  const timer = setInterval(() => { void controller.refresh(); update(); }, 45000);
+  const timer = setInterval(() => {
+    const now = Date.now();
+    const interval = now - lastPanelActivityAt <= IDLE_POLL_MS ? ACTIVE_POLL_MS : IDLE_POLL_MS;
+    if (now - lastBackgroundPollAt < interval) return;
+    lastBackgroundPollAt = now;
+    void controller.refresh();
+    update();
+  }, ACTIVE_POLL_MS);
   timer.unref();
   cleanup = () => { clearInterval(timer); unsubscribe(); settingsUnsubscribe.dispose(); controller.dispose(); };
   update();

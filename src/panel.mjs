@@ -1151,6 +1151,18 @@ document.addEventListener('keydown', event => {
   }
 });
 
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    hiddenAt = Date.now();
+    return;
+  }
+  if (document.visibilityState === 'visible' && hiddenAt && Date.now() - hiddenAt >= 15000 && view?.selectedHost && !view?.snapshot?.rejected && !busy) {
+    hiddenAt = 0;
+    void request('usage.foreground', null, () => !busy, () => {});
+  }
+});
+
 render();
 window.orca.plugin.on('usage.changed', next => {
   if (Array.isArray(next?.profiles)) adopt(next);
