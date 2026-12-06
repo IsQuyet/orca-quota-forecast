@@ -1,7 +1,7 @@
 import { requestJson, type ApiFetch } from './api.ts';
 import { parseCredentialList, normalizeAccount, findCredential } from './credentials.ts';
 import { DirectFailure, directErrorMessage } from './errors.ts';
-import { readQuota } from './quota.ts';
+import { readQuota, redeemResetCredit } from './quota.ts';
 import { bool, text } from './values.ts';
 import type { CollectorRequest, CollectorResult } from '../types.ts';
 
@@ -53,6 +53,31 @@ export async function runDirect(request: CollectorRequest, key: string | null, s
     if (!account || !request.identity?.name || !request.identity.authIndex) return { error: 'Credential identity changed or is ambiguous; refresh the list.', code: 'stale' };
     const raw = findCredential(listed.files, account);
     if (request.operation === 'rich') return { accounts, observedAt: listed.observedAt, rich: await readQuota(baseUrl, key, raw, account, signal, fetcher) };
+    if (request.operation === 'redeem') {
+      if (account.provider !== 'codex') return { error: 'Reset credits are only supported on Codex credentials.', code: 'input' };
+      if (account.disabled === true) return { error: 'Enable the credential before redeeming a reset credit.', code: 'input' };
+      const creditId = text(request.creditId, 256);
+      if (!creditId) return { error: 'No reset credit ID provided.', code: 'input' };
+      const redeemed = await redeemResetCredit(baseUrl, key, raw, account, creditId, signal, fetcher);
+      if (redeemed.outcome !== 'reset' && redeemed.outcome !== 'already_redeemed') {
+        return { accounts, observedAt: listed.observedAt, redeemOutcome: redeemed.outcome };
+      }
+      const updated = parseCredentialList(await requestJson(baseUrl, key, '/credentials', {}, signal, fetcher));
+      const updatedAccounts = updated.files.flatMap(entry => {
+        const normalized = normalizeAccount(entry, updated.observedAt);
+        return normalized ? [normalized] : [];
+      });
+      const updatedTarget = updatedAccounts.find(item => item.identity.name === account.identity.name && item.identity.authIndex === account.identity.authIndex) ?? account;
+      const updatedRaw = updatedTarget ? findCredential(updated.files, updatedTarget) : raw;
+      const rich = await readQuota(baseUrl, key, updatedRaw, updatedTarget, signal, fetcher);
+      return {
+        accounts: updatedAccounts,
+        observedAt: updated.observedAt,
+        rich,
+        redeemOutcome: redeemed.outcome,
+        ...(redeemed.warning ? { redeemWarning: redeemed.warning } : {}),
+      };
+    }
     if (typeof request.disabled !== 'boolean') return { error: 'Enabled must be a boolean.', code: 'input' };
     if (account.disabled === request.disabled) return { accounts, observedAt: listed.observedAt, mutation: 'confirmed' };
     let writeFailed = false;

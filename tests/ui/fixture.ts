@@ -71,6 +71,30 @@ export async function fixture(page: Page, theme = 'dark') {
           if (host.rejectDetails) throw new Error('Old host request cancelled');
           host.detailsWaiting = false;
         }
+        if (name === 'usage.redeemResetCredit') {
+          const account = view.snapshot.accounts.find((a: any) => a.key === input.key);
+          const outcome = host.redeemOutcome ?? 'reset';
+          if (account && (outcome === 'reset' || outcome === 'already_redeemed')) {
+            const currentAvail = Number(account.rich?.resetEntitlements?.available ?? 0);
+            const nextAvail = outcome === 'reset' ? Math.max(0, currentAvail - 1) : currentAvail;
+            account.rich = {
+              ...(account.rich ?? {}),
+              windows: [{ id: 'five_hour', label: '5 hours', usedPercent: 0, resetAt: Date.now() + 18_000_000, observedAt: Date.now(), minutes: 300 }],
+              observedAt: Date.now(),
+              resetEntitlements: {
+                ...(account.rich?.resetEntitlements ?? { applicable: 0, expiresAt: [] }),
+                available: nextAvail,
+                nextCreditId: nextAvail > 0 ? 'reset-2' : null,
+              },
+            };
+          }
+          view.version++;
+          return strict({
+            ...view,
+            redeemOutcome: outcome,
+            ...(host.redeemWarning ? { redeemWarning: host.redeemWarning } : {}),
+          });
+        }
         if (name === 'usage.refresh' && host.holdRefresh) await new Promise<void>(resolve => { host.releaseRefresh = resolve; });
         if (name === 'usage.refreshPool' && host.holdRefresh) await new Promise<void>(resolve => { host.releaseRefresh = resolve; });
         if (name === 'usage.toggle') {

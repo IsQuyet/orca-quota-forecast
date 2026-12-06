@@ -491,6 +491,60 @@ export class Controller {
     return this.view();
   }
 
+  /** Redeem one Codex reset credit on a Direct CPA credential and refresh its quota. */
+  async redeemResetCredit(target: Target & { creditId?: unknown }, callerSignal?: AbortSignal) {
+    if (callerSignal?.aborted) throw new Error('Request cancelled');
+    const initial = this.assertTarget(target);
+    if (initial.connection.journal.profile.transport !== 'direct') {
+      throw new Error('Reset credits can only be redeemed on Direct CPA credentials.');
+    }
+    if (initial.account.provider !== 'codex') {
+      throw new Error('Reset credits are only supported on Codex credentials.');
+    }
+    if (typeof target.creditId !== 'string' || !target.creditId.trim()) {
+      throw new Error('No available reset credit found on this credential.');
+    }
+    const creditId = target.creditId.trim();
+    const initialIdentity = { ...initial.account.identity };
+    const epoch = initial.connection.epoch;
+    let redeemOutcome: CollectorResult['redeemOutcome'];
+    let redeemWarning: string | undefined;
+    initial.connection.loadingDetails.set(initial.account.key, (initial.connection.loadingDetails.get(initial.account.key) ?? 0) + 1);
+    this.changed();
+    try {
+      await initial.connection.enqueue('rich', async signal => {
+        if (callerSignal?.aborted) throw new Error('Request cancelled');
+        const { connection, account } = this.assertTarget(target);
+        if (account.identity.name !== initialIdentity.name || account.identity.authIndex !== initialIdentity.authIndex) {
+          throw new Error('Credential identity changed; refresh before acting');
+        }
+        const combinedSignal = callerSignal ? AbortSignal.any([signal, callerSignal]) : signal;
+        const result = await this.transport({
+          profile: connection.journal.profile,
+          operation: 'redeem',
+          identity: account.identity,
+          creditId,
+        }, combinedSignal);
+        await this.apply(connection, result, epoch);
+        if (result.error && epoch === connection.epoch && !connection.journal.rejected) {
+          throw new Error(result.error);
+        }
+        if (result.rich && epoch === connection.epoch && !connection.journal.rejected) {
+          connection.rich.set(account.key, { value: mergeRich(connection.rich.get(account.key)?.value, result.rich), fetchedAt: Date.now() });
+          this.persistCache();
+          this.changed();
+        }
+        redeemOutcome = result.redeemOutcome;
+        redeemWarning = result.redeemWarning;
+      });
+    } finally {
+      const remaining = (initial.connection.loadingDetails.get(initial.account.key) ?? 1) - 1;
+      if (remaining) initial.connection.loadingDetails.set(initial.account.key, remaining); else initial.connection.loadingDetails.delete(initial.account.key);
+      this.changed();
+    }
+    return { ...this.view(), ...(redeemOutcome ? { redeemOutcome } : {}), ...(redeemWarning ? { redeemWarning } : {}) };
+  }
+
   async toggle(target: Target & { disabled: boolean }, callerSignal?: AbortSignal) {
     if (callerSignal?.aborted) throw new Error('Request cancelled');
     if (typeof target?.disabled !== 'boolean') throw new Error('Enabled must be a boolean');

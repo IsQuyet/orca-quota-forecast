@@ -101,6 +101,10 @@ export default async function activate(orca: OrcaWorkerApi) {
     return controller.refresh(false, false);
   });
   handle('usage.details', (input, { signal }) => { const force = params(input).force === true; return controller.details(target(input), signal, force); });
+  handle('usage.redeemResetCredit', (input, { signal }) => {
+    const value = params(input);
+    return controller.redeemResetCredit({ ...target(input), creditId: value.creditId }, signal);
+  });
   handle('usage.toggle', (input, { signal }) => {
     const { disabled } = params(input);
     if (typeof disabled !== 'boolean') throw new Error('Enabled must be a boolean');

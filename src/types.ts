@@ -12,7 +12,7 @@ export interface Window {
 export interface Credits { balance: number | null; unlimited: boolean }
 export interface Rich {
   windows: Window[]; plan?: string | null; credits?: Credits | null;
-  resetEntitlements?: { available: number | null; applicable: number | null; expiresAt: (number | null)[] } | null;
+  resetEntitlements?: { available: number | null; applicable: number | null; expiresAt: (number | null)[]; nextCreditId?: string | null } | null;
   subscriptionUntil?: number | null; observedAt: number; error?: string; retryAt?: number | null;
 }
 export interface Account {
@@ -29,10 +29,12 @@ export interface QuotaObservation { identity: Identity; rich: Rich }
 export interface CollectorResult {
   accounts?: Account[]; observedAt?: number; rich?: Rich; quotaObservations?: QuotaObservation[];
   mutation?: 'confirmed' | 'not_applied' | 'unconfirmed';
+  redeemOutcome?: 'reset' | 'already_redeemed' | 'nothing_to_reset' | 'no_credit';
+  redeemWarning?: string;
   error?: string; code?: string; authRejected?: boolean; retryAt?: number;
 }
 export interface CollectorRequest {
-  profile: Profile; operation: 'read' | 'rich' | 'quota-batch' | 'toggle'; identity?: Identity; identities?: Identity[]; disabled?: boolean;
+  profile: Profile; operation: 'read' | 'rich' | 'quota-batch' | 'toggle' | 'redeem'; identity?: Identity; identities?: Identity[]; disabled?: boolean; creditId?: string;
 }
 export type Transport = (request: CollectorRequest, signal?: AbortSignal) => Promise<CollectorResult>;
 export interface Store {

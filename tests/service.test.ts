@@ -1020,3 +1020,61 @@ test('refreshAccounts probes only targeted Direct credentials, handles local ove
     await assert.rejects(controller.refreshAccounts({ profileId: 'local', revision: snap.revision, keys: ['entry-b'] }), /Selected host changed/);
   } finally { controller.dispose(); }
 });
+
+test('redeemResetCredit invokes Direct redeem, refreshes cached quota, and rejects non-direct or non-codex targets', async () => {
+  const mixedProfiles = parseProfiles(JSON.stringify([
+    { id: 'local', label: 'Local', transport: 'local' },
+    { id: 'remote', label: 'Remote CPA', transport: 'direct', baseUrl: 'https://cpa.example.test' },
+  ]));
+  const codexAcc: Account = { ...structuredClone(account), key: 'codex-1', provider: 'codex', identity: { name: 'codex.json', authIndex: 'codex-1' } };
+  const claudeAcc: Account = { ...structuredClone(account), key: 'claude-1', provider: 'claude', identity: { name: 'claude.json', authIndex: 'claude-1' } };
+  const ops: Array<{ op: string; creditId?: string }> = [];
+  const controller = new Controller(mixedProfiles, memory(), async request => {
+    ops.push({ op: request.operation, creditId: request.creditId });
+    if (request.profile.transport === 'local') return { accounts: [structuredClone(codexAcc)], observedAt: Date.now() };
+    if (request.operation === 'redeem') {
+      return {
+        accounts: [structuredClone(codexAcc), structuredClone(claudeAcc)],
+        observedAt: Date.now(),
+        redeemOutcome: 'reset',
+        rich: {
+          windows: [{ id: 'five_hour', label: '5 hours', minutes: 300, usedPercent: 0, resetAt: Date.now() + 18_000_000, observedAt: Date.now() }],
+          observedAt: Date.now(),
+          resetEntitlements: { available: 0, applicable: 0, expiresAt: [], nextCreditId: null },
+        },
+      };
+    }
+    return { accounts: [structuredClone(codexAcc), structuredClone(claudeAcc)], observedAt: Date.now() };
+  });
+  await controller.initialize();
+  try {
+    await controller.select('remote');
+    const remoteSnap = controller.view().snapshot!;
+    const view = await controller.redeemResetCredit({
+      profileId: remoteSnap.profileId,
+      revision: remoteSnap.revision,
+      snapshotId: remoteSnap.snapshotId,
+      key: 'codex-1',
+      creditId: 'reset-1',
+    });
+    assert.equal(view.redeemOutcome, 'reset');
+    assert.equal(view.snapshot?.accounts.find(a => a.key === 'codex-1')?.rich?.windows[0]?.usedPercent, 0);
+    assert.ok(ops.some(entry => entry.op === 'redeem' && entry.creditId === 'reset-1'));
+
+    await assert.rejects(
+      controller.redeemResetCredit({ profileId: remoteSnap.profileId, revision: remoteSnap.revision, snapshotId: remoteSnap.snapshotId, key: 'claude-1', creditId: 'reset-1' }),
+      /Codex credentials/,
+    );
+    await assert.rejects(
+      controller.redeemResetCredit({ profileId: remoteSnap.profileId, revision: remoteSnap.revision, snapshotId: remoteSnap.snapshotId, key: 'codex-1', creditId: '' }),
+      /No available reset credit/,
+    );
+
+    await controller.select('local');
+    const localSnap = controller.view().snapshot!;
+    await assert.rejects(
+      controller.redeemResetCredit({ profileId: localSnap.profileId, revision: localSnap.revision, snapshotId: localSnap.snapshotId, key: 'codex-1', creditId: 'reset-1' }),
+      /Direct CPA credentials/,
+    );
+  } finally { controller.dispose(); }
+});

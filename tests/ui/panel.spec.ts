@@ -606,3 +606,56 @@ test('Detail card balances healthy status pill on left and supports readOnly Loc
   await expect(page.locator('.detail #enabled')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Refresh quota', exact: true })).toHaveCount(0);
 });
+
+test('Direct Codex detail shows two-step Use reset credit flow, omits on Local/readOnly, and updates quota on redeem', async ({ page }) => {
+  await page.setViewportSize({ width: 297, height: 700 });
+  await fixture(page);
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state');
+    const now = Date.now();
+    state.snapshot.accounts = [{
+      ...state.snapshot.accounts[0],
+      rich: {
+        windows: [{ label: '5 hours', usedPercent: 100, resetAt: now + 18_000_000, observedAt: now, minutes: 300 }],
+        observedAt: now,
+        resetEntitlements: { available: 1, applicable: 1, expiresAt: [now + 86_400_000], nextCreditId: 'reset-1' },
+      },
+    }];
+    host.push(state);
+  });
+
+  // Hidden on Local host even when resetEntitlements are present.
+  await page.locator('[data-account="entry-0"]').click();
+  await expect(page.locator('.detail')).toContainText('Resets remaining');
+  await expect(page.getByRole('button', { name: 'Use reset credit', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+
+  // Visible on Direct host with two-step confirm and post-redeem feedback.
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state');
+    const now = Date.now();
+    state.selectedHost = 'remote';
+    state.snapshot.profileId = 'remote';
+    state.snapshot.accounts = [{
+      ...state.snapshot.accounts[0],
+      rich: {
+        windows: [{ label: '5 hours', usedPercent: 100, resetAt: now + 18_000_000, observedAt: now, minutes: 300 }],
+        observedAt: now,
+        resetEntitlements: { available: 1, applicable: 1, expiresAt: [now + 86_400_000], nextCreditId: 'reset-1' },
+      },
+    }];
+    host.push(state);
+  });
+
+  await page.locator('[data-account="entry-0"]').click();
+  const redeemBtn = page.getByRole('button', { name: 'Use reset credit', exact: true });
+  await expect(redeemBtn).toBeVisible();
+  await redeemBtn.click();
+  const confirmBtn = page.getByRole('button', { name: 'Tap again to redeem', exact: true });
+  await expect(confirmBtn).toBeVisible();
+  await confirmBtn.click();
+
+  await expect(page.locator('.redeem-box')).toContainText('Reset credit redeemed. Quota refreshed.');
+  await expect(page.getByRole('button', { name: 'Use reset credit', exact: true })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as any).requests.find((r: any) => r.name === 'usage.redeemResetCredit')?.input?.creditId)).toBe('reset-1');
+});

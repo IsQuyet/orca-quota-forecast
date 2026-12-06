@@ -228,3 +228,84 @@ test('Direct CPA Antigravity quota refresh posts project_id and separates groupe
     'Claude & GPT:300:75',
   ]);
 });
+
+test('Direct CPA Codex quota prefers earliest-expiring reset credit and redeem clears CPA cooldown', async () => {
+  const sooner = new Date(Date.now() + 86_400_000).toISOString();
+  const later = new Date(Date.now() + 172_800_000).toISOString();
+  let redeemed = false;
+  const requests: { path: string; body: Record<string, unknown> }[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith('/credentials')) return jsonResponse({ observed_at: Date.now(), files: credentials });
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    requests.push({ path, body });
+    if (path.endsWith('/reset-quota')) return jsonResponse({ status: 'ok' });
+    const url = String(body.url ?? '');
+    if (url.endsWith('/wham/rate-limit-reset-credits/consume')) {
+      const payload = JSON.parse(String(body.data ?? '{}')) as { credit_id?: string; redeem_request_id?: string };
+      assert.equal(payload.credit_id, 'reset-early');
+      assert.match(payload.redeem_request_id ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      redeemed = true;
+      return jsonResponse({ status_code: 200, body: JSON.stringify({ code: 'reset' }) });
+    }
+    if (url.endsWith('/wham/rate-limit-reset-credits')) {
+      return jsonResponse({
+        status_code: 200,
+        body: JSON.stringify({
+          credits: redeemed ? [] : [
+            { id: 'reset-late', status: 'available', reset_type: 'codex_rate_limits', expires_at: later },
+            { id: 'reset-early', status: 'available', reset_type: 'codex_rate_limits', expires_at: sooner },
+          ],
+        }),
+      });
+    }
+    return jsonResponse({
+      status_code: 200,
+      body: JSON.stringify({
+        plan_type: 'plus',
+        rate_limit: { primary_window: { used_percent: redeemed ? 0 : 100, reset_at: 1796500000, limit_window_seconds: 18000 } },
+      }),
+    });
+  };
+
+  const profile = directProfile();
+  const identity = { name: 'codex.json', authIndex: 'auth-1' };
+  const before = await runDirect({ profile, operation: 'rich', identity }, 'management-key-secret', undefined, fetcher);
+  assert.equal(before.rich?.resetEntitlements?.available, 2);
+  assert.equal(before.rich?.resetEntitlements?.nextCreditId, 'reset-early');
+
+  requests.length = 0;
+  const after = await runDirect({ profile, operation: 'redeem', identity, creditId: 'reset-early' }, 'management-key-secret', undefined, fetcher);
+  assert.equal(after.redeemOutcome, 'reset');
+  assert.equal(after.redeemWarning, undefined);
+  assert.equal(after.rich?.windows[0]?.usedPercent, 0);
+  assert.equal(after.rich?.resetEntitlements?.available, 0);
+  assert.equal(after.rich?.resetEntitlements?.nextCreditId, undefined);
+  assert.ok(requests.some(req => req.path.endsWith('/reset-quota') && req.body.auth_index === 'auth-1'));
+});
+
+test('Direct CPA redeem warns without failing when /reset-quota rejects and skips cooldown clear on nothing_to_reset', async () => {
+  let code: string = 'nothing_to_reset';
+  let resetQuotaCalled = false;
+  const fetcher: typeof fetch = async input => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith('/credentials')) return jsonResponse({ files: credentials });
+    if (path.endsWith('/reset-quota')) {
+      resetQuotaCalled = true;
+      return jsonResponse({ error: 'temporary failure' }, 500);
+    }
+    return jsonResponse({ status_code: 200, body: JSON.stringify({ code }) });
+  };
+  const profile = directProfile();
+  const identity = { name: 'codex.json', authIndex: 'auth-1' };
+
+  const idle = await runDirect({ profile, operation: 'redeem', identity, creditId: 'reset-1' }, 'management-key', undefined, fetcher);
+  assert.equal(idle.redeemOutcome, 'nothing_to_reset');
+  assert.equal(resetQuotaCalled, false);
+
+  code = 'reset';
+  const warned = await runDirect({ profile, operation: 'redeem', identity, creditId: 'reset-1' }, 'management-key', undefined, fetcher);
+  assert.equal(warned.redeemOutcome, 'reset');
+  assert.equal(resetQuotaCalled, true);
+  assert.match(warned.redeemWarning ?? '', /CPA cooldown could not be cleared/);
+});

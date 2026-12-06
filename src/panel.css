@@ -697,6 +697,16 @@ dl {
 dt { color: var(--usage-muted-foreground); font-size: 12px; }
 dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
 
+.redeem-box {
+  display: grid;
+  gap: 8px;
+}
+.detail-card dl + .redeem-box {
+  padding-top: 10px;
+  border-top: 1px solid var(--ios-hairline);
+}
+.redeem-btn { width: 100%; }
+
 /* Forecast Page (Dedicated Page with Vertically Stacked Period Cards) */
 .forecast-page { display: grid; gap: 14px; }
 .forecast-group { display: grid; gap: 8px; }

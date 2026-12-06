@@ -34,6 +34,9 @@ let detailsLoading = false;
 let directNotice = null;
 let directDraft = null;
 let confirmDeleteId = null;
+let confirmRedeemKey = null;
+let redeemingKey = null;
+let redeemNotice = null;
 let editingLocal = false;
 const localIntents = new Map();
 const localMutationErrors = new Map();
@@ -238,6 +241,7 @@ function adopt(next) {
   if (view && (next.selectedHost !== view.selectedHost || next.snapshot?.revision !== view.snapshot?.revision)) {
     hostGeneration++; detailSerial++;
     detailKey = null; returnScroll = 0; returnFocus = null; message = ''; detailsLoading = false;
+    confirmRedeemKey = null; redeemingKey = null; redeemNotice = null;
     localIntents.clear(); localMutationErrors.clear(); busy = false; hostMenuOpen = false;
     refreshingPools.clear();
     if (pageMode === 'detail') pageMode = 'accounts';
@@ -253,6 +257,7 @@ function adopt(next) {
   }
   if (detailKey && !view.snapshot?.accounts.some(a => a.key === detailKey)) {
     detailSerial++; detailsLoading = false; detailKey = null;
+    confirmRedeemKey = null; redeemingKey = null; redeemNotice = null;
     if (pageMode === 'detail') pageMode = 'accounts';
   }
   render(true);
@@ -282,6 +287,7 @@ async function selectHost(id) {
   selectedPlan = null;
   const selection = ++selectionSerial;
   detailSerial++; detailsLoading = false;
+  confirmRedeemKey = null; redeemingKey = null; redeemNotice = null;
   detailKey = null; returnScroll = 0; message = ''; busy = true;
   if (pageMode === 'detail') pageMode = 'accounts';
   render();
@@ -303,6 +309,7 @@ async function openAccount(account) {
   returnScroll = content.scrollTop;
   returnFocus = account.key;
   detailKey = account.key;
+  confirmRedeemKey = null; redeemNotice = null;
   returnTab = 'accounts';
   pageMode = 'detail';
   hostMenuOpen = false;
@@ -318,6 +325,7 @@ async function openAccount(account) {
 function goBack() {
   detailSerial++;
   detailsLoading = false;
+  confirmRedeemKey = null; redeemNotice = null;
   detailKey = null;
   pageMode = returnTab;
   message = '';
@@ -1118,6 +1126,43 @@ async function refreshQuota(account) {
   if (current()) { detailsLoading = false; render(); }
 }
 
+async function redeemResetCredit(account, creditId) {
+  const generation = hostGeneration;
+  const sequence = detailSerial;
+  const key = account.key;
+  const identity = { ...account.identity };
+  const current = () => generation === hostGeneration && sequence === detailSerial && detailKey === key;
+  confirmRedeemKey = null;
+  redeemingKey = key;
+  redeemNotice = null;
+  render();
+  try {
+    const next = await window.orca.plugin.request('usage.redeemResetCredit', { ...target(account), creditId }, { timeoutMs: 120000 });
+    if (generation !== hostGeneration) return;
+    if (redeemingKey === key) redeemingKey = null;
+    const match = next?.snapshot?.accounts?.find(item => item.key === key && item.identity?.name === identity.name && item.identity?.authIndex === identity.authIndex);
+    if (current() && match) {
+      if (next.redeemOutcome === 'reset') {
+        redeemNotice = { key, tone: next.redeemWarning ? 'warn' : 'success', text: next.redeemWarning ?? 'Reset credit redeemed. Quota refreshed.' };
+      } else if (next.redeemOutcome === 'already_redeemed') {
+        redeemNotice = { key, tone: next.redeemWarning ? 'warn' : 'info', text: next.redeemWarning ?? 'Reset credit already redeemed. Quota refreshed.' };
+      } else if (next.redeemOutcome === 'nothing_to_reset') {
+        redeemNotice = { key, tone: 'info', text: 'Nothing to reset right now.' };
+      } else if (next.redeemOutcome === 'no_credit') {
+        redeemNotice = { key, tone: 'error', text: 'No reset credit available.' };
+      }
+    }
+    adopt(next);
+  } catch (error) {
+    if (generation !== hostGeneration) return;
+    if (redeemingKey === key) redeemingKey = null;
+    if (current()) {
+      redeemNotice = { key, tone: 'error', text: typeof error?.message === 'string' ? error.message : 'Could not redeem reset credit.' };
+    }
+    render();
+  }
+}
+
 function renderDetail(account) {
   const box = el('section', undefined, 'detail');
 
@@ -1241,9 +1286,45 @@ function renderDetail(account) {
     const expiry = next ?? dates.at(-1);
     if (expiry != null) pair(details, next != null ? 'Next expires' : 'Last expired', humanDate(expiry));
   }
-  if (details.childElementCount) {
+  const activeProfile = (view?.profiles ?? []).find(profile => profile.id === view?.selectedHost);
+  const nextCreditId = typeof entitlements?.nextCreditId === 'string' && entitlements.nextCreditId ? entitlements.nextCreditId : null;
+  const canRedeem = !account.readOnly && activeProfile?.transport === 'direct' && account.provider === 'codex'
+    && Number(entitlements?.available) > 0 && !!nextCreditId;
+  const activeRedeemNotice = redeemNotice?.key === account.key ? redeemNotice : null;
+  if (details.childElementCount || canRedeem || activeRedeemNotice) {
     const metaCard = el('div', undefined, 'detail-card');
-    metaCard.append(details);
+    if (details.childElementCount) metaCard.append(details);
+    if (canRedeem || activeRedeemNotice) {
+      const redeemBox = el('div', undefined, 'redeem-box');
+      if (canRedeem) {
+        const confirming = confirmRedeemKey === account.key;
+        const redeeming = redeemingKey === account.key;
+        const label = redeeming ? 'Redeeming…' : confirming ? 'Tap again to redeem' : 'Use reset credit';
+        const btn = button(label, () => {
+          if (redeeming) return;
+          if (!confirming) {
+            confirmRedeemKey = account.key;
+            redeemNotice = null;
+            render();
+            return;
+          }
+          void redeemResetCredit(account, nextCreditId);
+        }, {
+          className: confirming ? 'btn-primary redeem-btn' : 'btn-secondary redeem-btn',
+          disabled: redeeming || pending || account.disabled === true || !!view?.snapshot?.rejected,
+          focus: 'redeem-credit',
+        });
+        btn.setAttribute('aria-busy', String(redeeming));
+        redeemBox.append(btn);
+      }
+      if (activeRedeemNotice) {
+        const msgClass = activeRedeemNotice.tone === 'error' ? 'error small' : activeRedeemNotice.tone === 'success' ? 'success small' : 'quiet small';
+        const msg = el('p', activeRedeemNotice.text, msgClass);
+        msg.setAttribute('role', 'status');
+        redeemBox.append(msg);
+      }
+      metaCard.append(redeemBox);
+    }
     box.append(metaCard);
   }
 

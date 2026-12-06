@@ -1,4 +1,5 @@
-import { apiCall, type ApiFetch } from './api.ts';
+import { createHash } from 'node:crypto';
+import { apiCall, requestJson, type ApiFetch } from './api.ts';
 import { DirectFailure, directErrorMessage } from './errors.ts';
 import { finite, object, text, timestamp } from './values.ts';
 import type { Account, Credits, Rich, Window } from '../types.ts';
@@ -92,16 +93,39 @@ function providerCredits(body: JsonObject): Credits | null {
   return credits ? { balance: finite(credits.balance), unlimited: credits.unlimited === true } : null;
 }
 
+function codexContext(entry: JsonObject) {
+  const idToken = object(entry.id_token) ? entry.id_token : {};
+  const chatgptAccountId = text(entry.account_id ?? entry.chatgpt_account_id ?? idToken.chatgpt_account_id, 256);
+  const headers: Record<string, string> = {
+    Authorization: 'Bearer $TOKEN$',
+    'Content-Type': 'application/json',
+    'OpenAI-Beta': 'codex-1',
+    Originator: 'Codex Desktop',
+    ...(chatgptAccountId ? { 'Chatgpt-Account-Id': chatgptAccountId } : {}),
+  };
+  return { idToken, chatgptAccountId, headers };
+}
+
+const CREDIT_REDEEM_NAMESPACE = Buffer.from([111, 28, 42, 158, 45, 75, 76, 30, 154, 127, 59, 141, 94, 12, 26, 66]);
+const REDEEM_OUTCOMES = new Set(['reset', 'already_redeemed', 'nothing_to_reset', 'no_credit'] as const);
+
+function creditRedeemRequestId(accountId: string, creditId: string): string {
+  const bytes = createHash('sha1').update(CREDIT_REDEEM_NAMESPACE).update(`${accountId}:${creditId}`).digest().subarray(0, 16);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export async function readQuota(baseUrl: string, key: string, entry: JsonObject, account: Account, signal?: AbortSignal, fetcher?: ApiFetch): Promise<Rich> {
   const observedAt = Date.now();
   if (account.provider !== 'codex' && account.provider !== 'claude' && account.provider !== 'antigravity') return { windows: [], observedAt, error: 'Quota refresh is unsupported for this provider.' };
   try {
-    const idToken = object(entry.id_token) ? entry.id_token : {};
-    const accountId = text(entry.account_id ?? entry.chatgpt_account_id ?? idToken.chatgpt_account_id, 256);
+    const codex = codexContext(entry);
     const projectId = account.provider === 'antigravity' ? text(entry.project_id, 256) : null;
     if (account.provider === 'antigravity' && !projectId) return { windows: [], observedAt, error: 'No Antigravity project reported on credential.' };
     const headers: Record<string, string> = account.provider === 'codex'
-      ? { Authorization: 'Bearer $TOKEN$', 'Content-Type': 'application/json', 'OpenAI-Beta': 'codex-1', Originator: 'Codex Desktop', ...(accountId ? { 'Chatgpt-Account-Id': accountId } : {}) }
+      ? codex.headers
       : account.provider === 'claude'
         ? { Authorization: 'Bearer $TOKEN$', 'Content-Type': 'application/json', 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'claude-code/2.1.273' }
         : { Authorization: 'Bearer $TOKEN$', 'Content-Type': 'application/json', 'User-Agent': `antigravity/hub/2.24.0 (aidev_client; os_type=${process.platform}; arch=${process.arch}; cl=963137146)` };
@@ -111,23 +135,77 @@ export async function readQuota(baseUrl: string, key: string, entry: JsonObject,
     if (!windows.length) return { windows: [], observedAt, error: 'Provider returned no supported quota windows.' };
     let resetEntitlements: Rich['resetEntitlements'];
     if (account.provider === 'codex') {
-      const creditHeaders = { ...headers, 'OpenAI-Beta': 'codex-1', Originator: 'Codex Desktop' };
       const creditSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(2000)]) : AbortSignal.timeout(2000);
       try {
-        const creditBody = await apiCall(baseUrl, key, entry, CODEX_RESET_CREDITS_URL, creditHeaders, creditSignal, fetcher);
+        const creditBody = await apiCall(baseUrl, key, entry, CODEX_RESET_CREDITS_URL, codex.headers, creditSignal, fetcher);
         const credits = Array.isArray(creditBody.credits) ? creditBody.credits.filter(object) : [];
-        const available = credits.filter(item => item.reset_type === 'codex_rate_limits' && item.status === 'available' && (timestamp(item.expires_at) ?? 0) > Date.now());
-        resetEntitlements = { available: available.length, applicable: available.length, expiresAt: available.map(item => timestamp(item.expires_at)) };
+        const available = credits
+          .filter(item => item.reset_type === 'codex_rate_limits' && item.status === 'available' && (timestamp(item.expires_at) ?? 0) > Date.now())
+          .sort((a, b) => (timestamp(a.expires_at) ?? Infinity) - (timestamp(b.expires_at) ?? Infinity));
+        const nextCreditId = text(available[0]?.id, 256);
+        resetEntitlements = {
+          available: available.length,
+          applicable: available.length,
+          expiresAt: available.map(item => timestamp(item.expires_at)),
+          ...(nextCreditId ? { nextCreditId } : {}),
+        };
       } catch (error) {
         if (error instanceof DirectFailure && (error.reason === 'auth' || error.reason === 'forbidden')) throw error;
         /* Reset entitlements are optional; keep quota windows when this request fails. */
       }
     }
-    const plan = account.provider === 'codex' ? codexPlan(body.plan_type ?? idToken.plan_type ?? idToken.chatgpt_plan_type) : null;
+    const plan = account.provider === 'codex' ? codexPlan(body.plan_type ?? codex.idToken.plan_type ?? codex.idToken.chatgpt_plan_type) : null;
     return { windows, plan, credits: providerCredits(body), ...(resetEntitlements ? { resetEntitlements } : {}), observedAt };
   } catch (error) {
     if (error instanceof DirectFailure && (error.reason === 'auth' || error.reason === 'forbidden')) throw error;
     if (error instanceof DirectFailure) return { windows: [], observedAt, error: directErrorMessage(error), ...(error.retryAt ? { retryAt: error.retryAt } : {}) };
     return { windows: [], observedAt, error: 'Provider quota response could not be read.' };
+  }
+}
+
+export type RedeemOutcome = 'reset' | 'already_redeemed' | 'nothing_to_reset' | 'no_credit';
+
+/** Consume one Codex rate-limit reset credit and clear the credential cooldown in CPA on success. */
+export async function redeemResetCredit(
+  baseUrl: string,
+  key: string,
+  entry: JsonObject,
+  account: Account,
+  creditId: string,
+  signal?: AbortSignal,
+  fetcher?: ApiFetch,
+): Promise<{ outcome: RedeemOutcome; warning?: string }> {
+  if (account.provider !== 'codex') throw new DirectFailure('schema');
+  const trimmedCreditId = text(creditId, 256);
+  if (!trimmedCreditId) throw new DirectFailure('schema');
+  const codex = codexContext(entry);
+  const stableId = codex.chatgptAccountId ?? text(entry.id ?? entry.name, 256) ?? account.identity.authIndex ?? '';
+  const body = await apiCall(
+    baseUrl,
+    key,
+    entry,
+    `${CODEX_RESET_CREDITS_URL}/consume`,
+    codex.headers,
+    signal,
+    fetcher,
+    { redeem_request_id: creditRedeemRequestId(stableId, trimmedCreditId), credit_id: trimmedCreditId },
+  );
+  const code = text(body.code, 64);
+  if (!code || !REDEEM_OUTCOMES.has(code as RedeemOutcome)) throw new DirectFailure('schema');
+  const outcome = code as RedeemOutcome;
+  if (outcome !== 'reset' && outcome !== 'already_redeemed') return { outcome };
+
+  const authIndex = text(entry.auth_index ?? entry.authIndex, 256);
+  if (!authIndex) return { outcome };
+  try {
+    await requestJson(baseUrl, key, '/reset-quota', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ auth_index: authIndex }),
+    }, signal, fetcher);
+    return { outcome };
+  } catch (error) {
+    if (error instanceof DirectFailure && (error.reason === 'auth' || error.reason === 'forbidden')) throw error;
+    return { outcome, warning: 'Credit redeemed, but CPA cooldown could not be cleared. Quota will refresh automatically.' };
   }
 }
