@@ -454,6 +454,8 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
   expect(Math.max(...tabRects.map(r => r.top)) - Math.min(...tabRects.map(r => r.top))).toBeLessThan(4);
   expect(tabRects.map(r => r.text)).toContain('Antigravity · 1');
   for (const r of tabRects) expect(r.scrollW).toBeLessThanOrEqual(r.clientW + 1);
+  const agyLoaded = await page.locator('.provider-tab img.provider-mark').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0);
+  expect(agyLoaded).toBe(true);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 
