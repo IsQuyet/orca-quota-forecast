@@ -103,10 +103,10 @@ function shortCountdown(at, now = Date.now()) {
   return `${days}d${hours % 24 ? ` ${hours % 24}h` : ''}`;
 }
 
-function resetShort(at) {
+function resetInline(at, now = Date.now()) {
   if (!Number.isFinite(at) || !Number.isFinite(new Date(at).getTime())) return null;
-  if (at <= Date.now()) return 'Reset passed';
-  return shortCountdown(at);
+  if (at <= now) return 'reset passed';
+  return `resets in ${shortCountdown(at, now)}`;
 }
 
 function periodAxisLabel(minutes) {
@@ -494,13 +494,15 @@ function renderProviderTabs(accounts) {
 function renderWindowRow(window, detailed = false) {
   const row = el('div', undefined, 'window-row');
   const top = el('div', undefined, 'window-top');
-  top.append(el('span', windowLabel(window), 'window-name'));
+  const heading = el('span', undefined, 'window-heading');
+  heading.append(el('span', windowLabel(window), 'window-name'));
+  if (!detailed) {
+    const inlineReset = resetInline(window?.resetAt);
+    if (inlineReset) heading.append(el('span', ` · ${inlineReset}`, 'window-reset'));
+  }
+  top.append(heading);
   const figures = el('div', undefined, 'window-figures');
   figures.append(el('span', remainingText(window), 'usage'));
-  if (!detailed) {
-    const shortReset = resetShort(window?.resetAt);
-    if (shortReset) figures.append(el('span', shortReset, 'window-reset'));
-  }
   top.append(figures);
   row.append(top, bar(window));
 

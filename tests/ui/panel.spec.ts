@@ -144,9 +144,11 @@ test('accounts display remaining percentages and multi-window bars without mode 
     host.push(view);
   });
   const row = page.locator('[data-account="entry-1"]');
-  await expect(row).toContainText('5-hour');
+  await expect(row).toContainText('5-hour · resets in');
+  await expect(row.locator('.window-reset').first()).toContainText('resets in');
+  await expect(row.locator('.window-figures').first()).toHaveText('70% left');
   await expect(row).toContainText('70% left');
-  await expect(row).toContainText('Weekly');
+  await expect(row).toContainText('Weekly · resets in 3d');
   await expect(row).toContainText('35% left');
   await expect(row.getByRole('meter')).toHaveCount(2);
 });
