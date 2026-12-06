@@ -234,29 +234,29 @@ test('Antigravity model groups produce independent cycle pools per (group, perio
   assert.equal(Math.round(gemini5h.points[0]!.value), 99);
 });
 
-test('non-strict forecast includes in-cycle and unspent reset-passed accounts while excluding pre-reset spent windows', () => {
+test('non-strict forecast includes all observed accounts uniformly while excluding missing quota entries', () => {
   const now = Date.now();
-  const inCycleCached = account('cached-in-cycle', 'Pro', [
+  const olderObserved = account('older-observed', 'Pro', [
     { id: 'gemini-10080', group: 'Gemini Models', label: 'Weekly', minutes: 10080, usedPercent: 54, resetAt: now + 2 * 86400_000, observedAt: now - 13 * 3600_000 },
     { id: 'gemini-300', group: 'Gemini Models', label: '5 hours', minutes: 300, usedPercent: 0, resetAt: now - 60_000, observedAt: now - 13 * 3600_000 },
   ], { provider: 'antigravity' });
-  const staleSpent = account('stale-spent', 'Pro', [
-    { id: 'gemini-300', group: 'Gemini Models', label: '5 hours', minutes: 300, usedPercent: 60, resetAt: now - 60_000, observedAt: now - 3 * 3600_000 },
+  const missingQuota = account('missing-quota', 'Pro', [
+    { id: 'gemini-300', group: 'Gemini Models', label: '5 hours', minutes: 300, usedPercent: null, resetAt: null, observedAt: null },
   ], { provider: 'antigravity' });
 
-  const strictPools = cyclePools([inCycleCached], 'antigravity', now);
+  const strictPools = cyclePools([olderObserved], 'antigravity', now);
   assert.equal(strictPools[0]!.points.length, 0);
   assert.equal(strictPools[1]!.points.length, 0);
 
-  const forecastPools = cyclePools([inCycleCached, staleSpent], 'antigravity', now, { strictFreshness: false });
+  const forecastPools = cyclePools([olderObserved, missingQuota], 'antigravity', now, { strictFreshness: false });
   const fiveHour = forecastPools.find(p => p.period === 300)!;
   const weekly = forecastPools.find(p => p.period === 10080)!;
   assert.equal(Math.round(fiveHour.points[0]!.value), 100);
   assert.equal(fiveHour.excluded, 1);
-  assert.deepEqual(fiveHour.staleKeys, ['stale-spent', 'cached-in-cycle']);
-  assert.deepEqual(fiveHour.memberKeys, ['cached-in-cycle', 'stale-spent']);
+  assert.deepEqual(fiveHour.staleKeys, ['missing-quota', 'older-observed']);
+  assert.deepEqual(fiveHour.memberKeys, ['older-observed', 'missing-quota']);
   assert.equal(Math.round(weekly.points[0]!.value), 46);
   assert.equal(weekly.staleIncluded, 1);
-  assert.deepEqual(weekly.staleKeys, ['cached-in-cycle']);
+  assert.deepEqual(weekly.staleKeys, ['older-observed']);
   assert.equal(weekly.oldestObservedAt, now - 13 * 3600_000);
 });

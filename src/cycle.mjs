@@ -12,12 +12,7 @@ const FORECAST_FRESH_MS = 240_000;
 function isForecastFresh(window, now, strict = true) {
   const observed = window?.observedAt;
   if (observed == null || !Number.isFinite(observed) || now < observed) return false;
-  if (strict) return now - observed <= FORECAST_FRESH_MS;
-  // In Forecast mode, include all valid windows except spent quotas whose reset passed before any post-reset observation.
-  if (Number.isFinite(window?.resetAt) && window.resetAt <= now && observed <= window.resetAt && (window.usedPercent ?? 0) > 0) {
-    return false;
-  }
-  return true;
+  return !strict || now - observed <= FORECAST_FRESH_MS;
 }
 
 function windowMinutes(window) {
