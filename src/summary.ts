@@ -84,8 +84,7 @@ export function isFresh(snapshot: Snapshot | null, now = Date.now()): boolean {
 }
 
 export function summary(provider: string, snapshot: Snapshot | null, _preferences: Preferences, _host: string, now = Date.now()) {
-  const title = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : 'AGY';
-  const fullTitle = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : 'Antigravity';
+  const title = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : 'Antigravity';
   if (snapshot && snapshot.observedAt === null && !snapshot.error && !snapshot.rejected && snapshot.readState !== 'settled') {
     return status(`${title} · Checking…`, 'Checking accounts…', 'neutral');
   }
@@ -117,13 +116,13 @@ export function summary(provider: string, snapshot: Snapshot | null, _preference
 
   const tooltipParts: string[] = [];
   if (!fresh) {
-    tooltipParts.push(snapshot ? `${fullTitle} —/—` : `${fullTitle} 0/0`);
+    tooltipParts.push(snapshot ? `${title} —/—` : `${title} 0/0`);
     if (snapshot?.rejected) tooltipParts.push('Could not authenticate. Check the host connection settings.');
     else if (snapshot?.error) tooltipParts.push('Could not update usage. Check this host in the panel.');
     else if (snapshot) tooltipParts.push('Account availability is out of date.');
     else tooltipParts.push('N/A');
   } else {
-    tooltipParts.push(accounts.length ? `${fullTitle} ${available}/${accounts.length} available` : `${fullTitle} 0/0`);
+    tooltipParts.push(accounts.length ? `${title} ${available}/${accounts.length} available` : `${title} 0/0`);
   }
 
   if (pools.length) {

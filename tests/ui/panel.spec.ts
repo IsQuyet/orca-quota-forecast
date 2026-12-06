@@ -448,10 +448,12 @@ test('Antigravity renders on single-row 297px tabs and separates model groups in
     host.push({ ...state, targetProvider: 'antigravity' });
   });
 
-  // All 3 provider tabs must align on a single row at 297px without wrapping or overflowing.
-  const tabRects = await page.locator('.provider-tab').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+  // All 3 provider tabs must align on a single row at 297px without wrapping, overflowing, or clipping labels.
+  const tabRects = await page.locator('.provider-tab').evaluateAll(nodes => nodes.map(n => ({ top: n.getBoundingClientRect().top, scrollW: n.scrollWidth, clientW: n.clientWidth, text: n.textContent })));
   expect(tabRects.length).toBe(3);
   expect(Math.max(...tabRects.map(r => r.top)) - Math.min(...tabRects.map(r => r.top))).toBeLessThan(4);
+  expect(tabRects.map(r => r.text)).toContain('Antigravity · 1');
+  for (const r of tabRects) expect(r.scrollW).toBeLessThanOrEqual(r.clientW + 1);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 

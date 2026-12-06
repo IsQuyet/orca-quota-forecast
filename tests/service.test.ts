@@ -330,7 +330,7 @@ test('Antigravity status text prioritizes shortest constrained model-group pool 
       ] },
     ];
     const value = summary('antigravity', snapshot, { mode: 'compact' }, 'Local', now);
-    assert.equal(value.text, 'AGY · 20% 5h · 1h30m');
+    assert.equal(value.text, 'Antigravity · 20% 5h · 1h30m');
     assert.equal(value.tooltip, 'Antigravity 1/1 available · Claude & GPT 5h: 20% left · resets in 1h30m · Gemini Models 5h: 90% left · resets in 2h · Gemini Models 7d: 95% left · resets in 4d');
   } finally { controller.dispose(); }
 });

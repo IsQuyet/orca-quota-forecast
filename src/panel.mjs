@@ -475,10 +475,6 @@ function providerDisplayName(provider) {
   return provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : provider === 'antigravity' ? 'Antigravity' : provider;
 }
 
-function providerTabName(provider) {
-  return provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude' : provider === 'antigravity' ? 'AGY' : provider;
-}
-
 function renderProviderTabs(accounts) {
   const providers = [...new Set(['codex', 'claude', 'antigravity', ...accounts.map(account => account.provider)])];
   if (!providers.includes(selectedProvider)) selectedProvider = providers[0];
@@ -492,7 +488,7 @@ function renderProviderTabs(accounts) {
     const entries = accounts.filter(account => account.provider === provider);
     const visibleName = providerDisplayName(provider);
     const title = `${visibleName} credentials`;
-    const tab = button(`${providerTabName(provider)} · ${entries.length}`, () => { userSelectedProvider = true; selectedProvider = provider; selectedPlan = null; render(); }, { className: 'provider-tab', focus: `provider:${provider}` });
+    const tab = button(`${visibleName} · ${entries.length}`, () => { userSelectedProvider = true; selectedProvider = provider; selectedPlan = null; render(); }, { className: 'provider-tab', focus: `provider:${provider}` });
     const mark = providerMark(provider);
     if (mark) tab.prepend(mark);
     tab.setAttribute('role', 'tab');
