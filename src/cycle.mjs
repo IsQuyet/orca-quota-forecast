@@ -47,12 +47,6 @@ export function cyclePools(accounts, provider, now = Date.now()) {
   return [...grouped.values()].sort((a, b) => a.period - b.period).map(pool => projectPool(pool, now));
 }
 
-function recentUseAt(account, now) {
-  const dates = (account.recent ?? []).map(item => typeof item.label === 'string' ? Date.parse(item.label) : NaN)
-    .filter(at => Number.isFinite(at) && at <= now);
-  return dates.length ? Math.max(...dates) : null;
-}
-
 function projectPool(pool, now) {
   const valid = pool.members.filter(({ window }) => Number.isFinite(window.usedPercent) && window.usedPercent >= 0 && window.usedPercent <= 100 && isObservationFresh(window, now));
   const totalWeight = valid.reduce((sum, member) => sum + member.weight, 0);
@@ -79,7 +73,6 @@ function projectPool(pool, now) {
       weight: member.weight,
       remainingPercent: remaining * 100,
       contribution: remaining * member.weight / totalWeight * 100,
-      lastUsedAt: recentUseAt(member.account, now),
     };
   });
   const value = () => segments().reduce((sum, segment) => sum + segment.contribution, 0);
@@ -115,10 +108,7 @@ function projectPool(pool, now) {
     }
     points.push(point(at));
   }
-  return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points, events, recentKey: ordered.reduce((latest, member) => {
-    const at = recentUseAt(member.account, now);
-    return at !== null && (latest === null || at > latest.at) ? { key: member.account.key, at } : latest;
-  }, null)?.key ?? null };
+  return { period: pool.period, totalWeight, excluded: pool.members.length - valid.length, points, events };
 }
 
 export function periodLabel(minutes) {

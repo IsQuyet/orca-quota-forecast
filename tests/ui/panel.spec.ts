@@ -865,21 +865,19 @@ test('Direct configuration failures preserve every entered field including the i
   await expect(page.getByLabel('Management API key')).toHaveValue('retained-key');
 });
 
-test('dedicated stacked forecast uses time on X, total quota on Y, and highlights recent credentials', async ({ page }) => {
+test('dedicated stacked forecast uses event ticks and hover selection without recency highlighting', async ({ page }) => {
   await page.setViewportSize({ width: 297, height: 760 });
   await fixture(page);
   await page.evaluate(async () => {
     const host = window as any; const state = await host.orca.plugin.request('usage.state'); const now = Date.now();
     const first = state.snapshot.accounts[0]; const second = state.snapshot.accounts[1];
     first.provider = 'codex'; first.plan = 'Plus'; first.email = 'plus@example.test'; first.name = 'plus.json'; first.available = false;
-    first.recent = [{ label: new Date(now - 60 * 60_000).toISOString(), success: 2, failed: 0 }];
     first.windows = [
       { id: 'session', label: '5 hours', minutes: 300, usedPercent: 50, observedAt: now, resetAt: now + 2 * 60 * 60_000 },
       { id: 'weekly', label: 'Weekly', minutes: 10080, usedPercent: 50, observedAt: now, resetAt: now + 5 * 86400_000 },
     ];
     first.cooldowns = [{ scope: 'credential', model: null, reason: 'quota', retryAt: now + 3 * 86400_000, httpStatus: 429 }];
     second.provider = 'codex'; second.plan = 'Pro 200'; second.email = 'pro@example.test'; second.name = 'pro.json'; second.available = true;
-    second.recent = [{ label: new Date(now - 60_000).toISOString(), success: 2, failed: 0 }];
     second.windows = [
       { id: 'session', label: '5 hours', minutes: 300, usedPercent: 50, observedAt: now, resetAt: now + 2 * 60 * 60_000 },
       { id: 'weekly', label: 'Weekly', minutes: 10080, usedPercent: 50, observedAt: now, resetAt: now + 6 * 86400_000 },
@@ -900,7 +898,9 @@ test('dedicated stacked forecast uses time on X, total quota on Y, and highlight
   const chart = page.locator('.forecast-chart');
   await expect(chart).toHaveAttribute('aria-label', 'Weekly total remaining capacity over time');
   await expect(chart.locator('.forecast-band')).toHaveCount(2);
-  await expect(chart.locator('.forecast-band[data-active="true"]')).toHaveAttribute('data-account', 'entry-1');
+  const bandColors = await chart.locator('.forecast-band').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).fill));
+  expect(new Set(bandColors).size).toBe(1);
+  expect(bandColors[0]).toBe('rgb(161, 161, 170)');
   const sizes = await chart.locator('.forecast-band').evaluateAll(nodes => nodes.map(node => (node as SVGPathElement).getBBox().height));
   expect(sizes[1]).toBeGreaterThan(sizes[0]! * 5);
   await expect(page.locator('.forecast-current-label')).toContainText('% now');
@@ -911,11 +911,12 @@ test('dedicated stacked forecast uses time on X, total quota on Y, and highlight
   await expect(chart.locator('.forecast-time-label')).toHaveCount(3);
   await expect(chart.locator('.forecast-event-tick')).toHaveCount(2);
   await expect(chart.locator('.forecast-terminal-tick')).toHaveCount(1);
-  const recentBand = chart.locator('.forecast-band[data-account="entry-1"]');
-  await recentBand.hover();
+  const selectedBand = chart.locator('.forecast-band[data-account="entry-1"]');
+  await selectedBand.hover();
+  await expect(selectedBand).toHaveCSS('fill-opacity', '0.8');
   await expect(page.locator('.forecast-tooltip')).toContainText('Pro 200 · pro@example.test');
   await expect(page.locator('.forecast-tooltip')).toContainText('50% remaining');
-  await recentBand.focus();
+  await selectedBand.focus();
   await expect(page.locator('.forecast-tooltip')).toBeVisible();
   await page.screenshot({ path: 'test-results/forecast-page-weekly-297.png', fullPage: true });
   await fiveHourTab.click();

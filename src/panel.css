@@ -114,8 +114,7 @@ dt { color: var(--orca-muted-foreground, #a1a1aa); } dd { margin: 0; overflow-wr
 .forecast-event-tick { stroke: var(--orca-border, #54545c); }
 .forecast-terminal-tick { stroke: var(--usage-muted-foreground); stroke-width: 1.5; }
 .forecast-band { fill: var(--usage-muted-foreground); fill-opacity: .25; stroke: var(--orca-card, Canvas); stroke-width: 1.2; vector-effect: non-scaling-stroke; cursor: crosshair; }
-.forecast-band[data-active="true"] { fill: var(--orca-accent, #6366f1); fill-opacity: .96; stroke: var(--orca-accent, #6366f1); stroke-width: 2; }
-.forecast-band:focus, .forecast-band:hover { stroke: var(--usage-foreground); stroke-width: 2; outline: none; }
+.forecast-band:focus, .forecast-band:hover { fill-opacity: .8; stroke: var(--usage-foreground); stroke-width: 2; outline: none; }
 .forecast-current-label { fill: var(--usage-foreground); font: 600 12px sans-serif; }
 .forecast-time-label { fill: var(--usage-muted-foreground); font: 12px sans-serif; }
 .forecast-tooltip { position: absolute; z-index: 2; max-width: min(280px, calc(100% - 8px)); padding: 5px 7px; border: 1px solid var(--orca-border, #54545c); border-radius: 5px; color: var(--orca-card-foreground, var(--usage-foreground)); background: var(--orca-card, #202024); box-shadow: 0 2px 8px #0005; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; pointer-events: none; }

@@ -380,12 +380,12 @@ function renderQuotaForecast(accounts) {
   }
   const baseline = document.createElementNS(svg.namespaceURI, 'line'); baseline.setAttribute('x1', '8'); baseline.setAttribute('x2', '352'); baseline.setAttribute('y1', String(y(0))); baseline.setAttribute('y2', String(y(0))); baseline.setAttribute('class', 'forecast-baseline'); svg.append(baseline);
   const series = pool.points[0].segments;
-  const paths = new Map();
+  const paths = [];
   for (const [index, segment] of series.entries()) {
     const area = document.createElementNS(svg.namespaceURI, 'path'); area.setAttribute('d', areaPath(pool.points, index, x, y));
-    area.setAttribute('class', 'forecast-band'); area.dataset.active = String(segment.key === pool.recentKey); area.dataset.account = segment.key;
+    area.setAttribute('class', 'forecast-band'); area.dataset.account = segment.key;
     area.setAttribute('tabindex', '0'); area.setAttribute('role', 'img'); area.setAttribute('aria-label', `${segment.plan} · ${segment.label}`);
-    paths.set(segment.key, area); svg.append(area);
+    paths.push(area); svg.append(area);
   }
   const showTooltip = (area, clientX, clientY) => {
     const bounds = svg.getBoundingClientRect();
@@ -401,7 +401,7 @@ function renderQuotaForecast(accounts) {
     tooltip.style.left = `${left}px`; tooltip.style.top = `${top}px`;
   };
   const tooltip = el('div', undefined, 'forecast-tooltip'); tooltip.id = 'forecast-tooltip'; tooltip.setAttribute('role', 'tooltip'); tooltip.hidden = true;
-  for (const [key, area] of paths) {
+  for (const area of paths) {
     area.setAttribute('aria-describedby', tooltip.id);
     area.addEventListener('pointermove', event => showTooltip(area, event.clientX, event.clientY));
     area.addEventListener('pointerleave', () => { tooltip.hidden = true; });

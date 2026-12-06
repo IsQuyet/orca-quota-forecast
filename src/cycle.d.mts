@@ -17,7 +17,6 @@ export interface CycleSegment {
   weight: number;
   remainingPercent: number;
   contribution: number;
-  lastUsedAt: number | null;
 }
 export interface CyclePoint { at: number; value: number; segments: CycleSegment[] }
 export interface CyclePool {
@@ -26,7 +25,6 @@ export interface CyclePool {
   excluded: number;
   points: CyclePoint[];
   events: CycleEvent[];
-  recentKey: string | null;
 }
 export function subscriptionWeight(provider: string, plan: string | null | undefined): number | null;
 export function subscriptionLabel(account: Account): string;
