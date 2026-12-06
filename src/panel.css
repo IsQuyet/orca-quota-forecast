@@ -622,26 +622,65 @@ dd { margin: 0; overflow-wrap: anywhere; text-align: right; font-weight: 600; fo
 
 .forecast-plot { position: relative; }
 .forecast-chart { display: block; width: 100%; height: auto; overflow: visible; }
-.forecast-grid { stroke: var(--ios-hairline); stroke-width: 1; stroke-dasharray: 2 3; }
-.forecast-baseline, .forecast-time-axis, .forecast-time-tick { stroke: var(--ios-hairline); stroke-width: 1; }
+.forecast-grid { stroke: var(--ios-hairline); stroke-width: 1; stroke-dasharray: 2 3; pointer-events: none; }
+.forecast-baseline, .forecast-time-axis, .forecast-time-tick { stroke: var(--ios-hairline); stroke-width: 1; pointer-events: none; }
 .forecast-event-tick { stroke: var(--usage-muted-foreground); opacity: 0.55; }
 .forecast-terminal-tick { stroke: var(--usage-muted-foreground); stroke-width: 1.5; }
 
 .forecast-band {
   fill: var(--band-color, var(--ios-blue));
-  fill-opacity: 0.42;
-  stroke: var(--ios-surface);
-  stroke-width: 1.25;
-  vector-effect: non-scaling-stroke;
-  cursor: crosshair;
+  fill-opacity: 0.48;
+  stroke: none;
+  cursor: pointer;
   transition: fill-opacity 0.14s ease;
 }
 
-.forecast-band:focus, .forecast-band:hover, .forecast-band[data-active="true"] {
-  fill-opacity: 0.85;
-  stroke: var(--usage-foreground);
-  stroke-width: 1.8;
+.forecast-chart[data-has-active="true"] .forecast-band {
+  fill-opacity: 0.22;
+}
+
+.forecast-chart[data-has-active="true"] .forecast-band[data-active="true"],
+.forecast-band:focus,
+.forecast-band:hover {
+  fill-opacity: 0.9;
+  stroke: none;
   outline: none;
+}
+
+.forecast-inspector[hidden] { display: none; }
+.forecast-inspector {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--ios-surface-subtle);
+  display: flex;
+  align-items: center;
+}
+
+.forecast-inspector-main { min-width: 0; display: grid; gap: 2px; width: 100%; }
+.forecast-inspector-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.forecast-inspector-dot { width: 8px; height: 8px; border-radius: 999px; flex: none; }
+.forecast-inspector-name {
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.forecast-inspector-plan {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--usage-muted-foreground) 14%, transparent);
+  color: var(--usage-muted-foreground);
+}
+.forecast-inspector-meta {
+  font-size: 11px;
+  color: var(--usage-muted-foreground);
+  font-variant-numeric: tabular-nums;
 }
 
 .forecast-guide {

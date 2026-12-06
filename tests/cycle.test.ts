@@ -121,3 +121,13 @@ test('forecast includes Team/unreported plans, infers standard window periods, a
   assert.equal(Math.round(pools[0]!.points[0]!.value), 75);
   assert.equal(Math.round(pools[1]!.points[0]!.value), 50);
 });
+
+test('non-disabled status-limited credentials resume capacity at cycle reset', () => {
+  const now = Date.now();
+  const statusCooldown = account('cooling', 'Pro', [
+    window(300, 100, now + 90 * 60_000),
+  ], { provider: 'codex', available: false, status: 'cooldown', quotaBlocked: false });
+  const [fiveHour] = cyclePools([statusCooldown], 'codex', now);
+  assert.equal(Math.round(fiveHour!.points[0]!.value), 0);
+  assert.equal(Math.round(fiveHour!.points.at(-1)!.value), 100);
+});

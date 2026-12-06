@@ -692,7 +692,8 @@ function renderForecastCard(pool) {
   const maxValue = Math.max(0, ...pool.points.map(point => point.value));
   const magnitude = 10 ** Math.floor(Math.log10(maxValue || 1));
   const leading = maxValue / magnitude;
-  const scaleMax = (leading <= 1 ? 1 : leading <= 2 ? 2 : leading <= 5 ? 5 : 10) * magnitude;
+  const scaleMax = maxValue <= 0 ? 100
+    : Math.max(10, (leading <= 1 ? 1 : leading <= 2 ? 2 : leading <= 5 ? 5 : 10) * magnitude);
   const plotLeft = 36;
   const plotRight = 350;
   const plotTop = 10;
@@ -726,10 +727,15 @@ function renderForecastCard(pool) {
     svg.append(axisText);
   }
 
+  const inspector = el('div', undefined, 'forecast-inspector');
+  inspector.hidden = true;
+  const bandColors = new Map();
+
   const series = pool.points[0].segments;
   const paths = [];
   for (const [index, segment] of series.entries()) {
     const color = BAND_COLORS[index % BAND_COLORS.length];
+    bandColors.set(segment.key, color);
     const area = document.createElementNS(svg.namespaceURI, 'path');
     area.setAttribute('d', areaPath(pool.points, index, x, y));
     area.setAttribute('class', 'forecast-band');
@@ -749,8 +755,31 @@ function renderForecastCard(pool) {
   guide.setAttribute('visibility', 'hidden');
   svg.append(guide);
 
+  let pinnedAccountKey = '';
+
   const setActiveBand = key => {
+    svg.dataset.hasActive = key ? 'true' : 'false';
     for (const area of paths) area.dataset.active = String(area.dataset.account === key);
+  };
+
+  const renderInspector = (segment, pointAt) => {
+    inspector.replaceChildren();
+    if (!segment) {
+      inspector.hidden = true;
+      return;
+    }
+    inspector.hidden = false;
+    const dot = el('span', undefined, 'forecast-inspector-dot');
+    dot.style.background = bandColors.get(segment.key) ?? 'var(--ios-blue)';
+    const titleWrap = el('div', undefined, 'forecast-inspector-main');
+    const nameRow = el('div', undefined, 'forecast-inspector-top');
+    nameRow.append(dot, el('span', segment.label, 'forecast-inspector-name'), el('span', segment.plan, 'forecast-inspector-plan'));
+    const resetText = Number.isFinite(segment.resetAt) && segment.resetAt > pointAt
+      ? `Resets ${formatClockAt(segment.resetAt, pool.points[0].at)}`
+      : segment.active === false ? 'Blocked in this cycle' : 'Active';
+    const metaRow = el('div', `${Math.round(segment.rawRemainingPercent ?? segment.remainingPercent)}% left · ${Math.round(segment.contribution)}% of pool · ${resetText}`, 'forecast-inspector-meta');
+    titleWrap.append(nameRow, metaRow);
+    inspector.append(titleWrap);
   };
 
   const inspectAt = (accountKey, clientX) => {
@@ -760,10 +789,11 @@ function renderForecastCard(pool) {
     const fraction = Math.max(0, Math.min(1, (clientX - plotPxLeft) / (plotPxWidth || 1)));
     const at = pool.points[0].at + fraction * (latest - pool.points[0].at);
     const point = [...pool.points].reverse().find(item => item.at <= at) ?? pool.points[0];
-    const segment = (accountKey ? point.segments.find(item => item.key === accountKey) : null)
+    const targetKey = accountKey || pinnedAccountKey;
+    const segment = (targetKey ? point.segments.find(item => item.key === targetKey) : null)
       ?? [...point.segments].reverse().find(item => item.contribution > 0)
       ?? point.segments[0];
-    setActiveBand(accountKey || segment?.key || '');
+    setActiveBand(targetKey || segment?.key || '');
     guide.setAttribute('x1', String(x(at)));
     guide.setAttribute('x2', String(x(at)));
     guide.setAttribute('visibility', 'visible');
@@ -772,14 +802,26 @@ function renderForecastCard(pool) {
     valueNum.textContent = `${Math.round(point.value)}%`;
     valueUnit.textContent = isNow ? 'left now' : `left · ${formatClockAt(at, pool.points[0].at)}`;
     hoverLine.textContent = segment ? `${segment.plan} · ${Math.round(segment.contribution)}% of pool` : '';
+    renderInspector(segment, at);
   };
 
   const resetInspect = () => {
+    if (pinnedAccountKey) {
+      guide.setAttribute('visibility', 'hidden');
+      const segment = pool.points[0].segments.find(item => item.key === pinnedAccountKey);
+      setActiveBand(pinnedAccountKey);
+      valueNum.textContent = `${nowValue}%`;
+      valueUnit.textContent = 'left now';
+      hoverLine.textContent = segment ? `${segment.plan} · ${Math.round(segment.contribution)}% of pool` : '';
+      renderInspector(segment, pool.points[0].at);
+      return;
+    }
     guide.setAttribute('visibility', 'hidden');
     setActiveBand('');
     valueNum.textContent = `${nowValue}%`;
     valueUnit.textContent = 'left now';
     hoverLine.textContent = '';
+    renderInspector(null, pool.points[0].at);
   };
 
   svg.addEventListener('pointermove', event => {
@@ -787,6 +829,13 @@ function renderForecastCard(pool) {
     inspectAt(targetBand?.dataset?.account ?? '', event.clientX);
   });
   svg.addEventListener('pointerleave', resetInspect);
+  svg.addEventListener('click', event => {
+    const targetBand = event.target instanceof Element ? event.target.closest('.forecast-band') : null;
+    const clickedKey = targetBand?.dataset?.account ?? '';
+    pinnedAccountKey = clickedKey && clickedKey !== pinnedAccountKey ? clickedKey : '';
+    if (pinnedAccountKey) inspectAt(pinnedAccountKey, event.clientX);
+    else resetInspect();
+  });
 
   for (const area of paths) {
     area.addEventListener('focus', () => {
@@ -830,7 +879,7 @@ function renderForecastCard(pool) {
   }
 
   plot.append(svg);
-  card.append(plot);
+  card.append(plot, inspector);
 
   if (pool.excluded) card.append(el('p', `${pool.excluded} omitted (missing or stale quota).`, 'quiet small'));
   return card;

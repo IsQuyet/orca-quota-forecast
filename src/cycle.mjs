@@ -115,6 +115,9 @@ function projectPool(pool, now) {
       plan: subscriptionLabel(member.account),
       weight: member.weight,
       remainingPercent: remaining * 100,
+      rawRemainingPercent: Math.round(item.remaining * 100),
+      resetAt: item.resetAt,
+      active: item.active,
       contribution: remaining * member.weight / totalWeight * 100,
     };
   });
@@ -136,8 +139,7 @@ function projectPool(pool, now) {
     for (const event of group) {
       const item = state.get(event.member);
       const before = item.active ? item.remaining : 0;
-      const canResume = !event.member.account.disabled && !event.member.account.requiresSignIn && !event.member.account.unavailable
-        && (event.member.account.available === true || event.member.account.quotaBlocked === true || item.unavailableUntil !== null);
+      const canResume = !event.member.account.disabled && !event.member.account.requiresSignIn && !event.member.account.unavailable;
       if (event.kind === 'reset') {
         item.remaining = 1;
         if (canResume && (item.unavailableUntil === null || item.unavailableUntil <= at)) item.active = true;
