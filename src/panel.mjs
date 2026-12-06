@@ -6,6 +6,7 @@ import { cyclePools, periodLabel, subscriptionLabel } from './cycle.mjs';
 const BAND_COLORS = ['#0a84ff', '#30d158', '#ff9f0a', '#bf5af2', '#64d2ff', '#ff375f'];
 
 const header = document.getElementById('header');
+const subnav = document.getElementById('subnav');
 const content = document.getElementById('content');
 const notice = document.getElementById('notice');
 const tabbar = document.getElementById('tabbar');
@@ -14,6 +15,7 @@ let view;
 let detailKey = null;
 let selectedProvider = 'codex';
 let userSelectedProvider = false;
+let selectedPlan = null;
 let pageMode = 'accounts'; // 'accounts' | 'forecast' | 'detail' | 'connections'
 let returnTab = 'accounts';
 let renderedPageMode = 'accounts';
@@ -259,6 +261,7 @@ async function selectHost(id) {
   if (!id || id === view?.selectedHost) { render(); return; }
   hostGeneration++; localIntents.clear();
   userSelectedProvider = false;
+  selectedPlan = null;
   const selection = ++selectionSerial;
   detailSerial++; detailsLoading = false;
   detailKey = null; returnScroll = 0; message = ''; busy = true;
@@ -474,7 +477,7 @@ function renderProviderTabs(accounts) {
     const entries = accounts.filter(account => account.provider === provider);
     const title = provider === 'codex' ? 'Codex credentials' : provider === 'claude' ? 'Claude Code credentials' : `${provider} credentials`;
     const visibleName = provider === 'codex' ? 'Codex' : provider === 'claude' ? 'Claude Code' : provider;
-    const tab = button(`${visibleName} · ${entries.length}`, () => { userSelectedProvider = true; selectedProvider = provider; render(); }, { className: 'provider-tab', focus: `provider:${provider}` });
+    const tab = button(`${visibleName} · ${entries.length}`, () => { userSelectedProvider = true; selectedProvider = provider; selectedPlan = null; render(); }, { className: 'provider-tab', focus: `provider:${provider}` });
     const mark = providerMark(provider);
     if (mark) tab.prepend(mark);
     tab.setAttribute('role', 'tab');
@@ -510,6 +513,45 @@ function renderWindowRow(window, detailed = false) {
   return row;
 }
 
+function groupAccountsByPlan(accounts) {
+  const entries = accounts
+    .filter(account => account.provider === selectedProvider)
+    .sort((a, b) => subscriptionLabel(a).localeCompare(subscriptionLabel(b)) || a.email.localeCompare(b.email) || a.key.localeCompare(b.key));
+  const groups = new Map();
+  for (const account of entries) {
+    const plan = subscriptionLabel(account);
+    if (!groups.has(plan)) groups.set(plan, []);
+    groups.get(plan).push(account);
+  }
+  return { entries, groups };
+}
+
+function renderSubnav() {
+  subnav.replaceChildren();
+  if (!view?.selectedHost || (pageMode !== 'accounts' && pageMode !== 'forecast')) return;
+  const accounts = view.snapshot?.accounts ?? [];
+  subnav.append(renderProviderTabs(accounts));
+  if (pageMode !== 'accounts' || !accounts.length) return;
+  const { groups } = groupAccountsByPlan(accounts);
+  if (!groups.size) return;
+  if (selectedPlan && !groups.has(selectedPlan)) selectedPlan = null;
+  const strip = el('div', undefined, 'plan-pills');
+  strip.setAttribute('role', 'group');
+  strip.setAttribute('aria-label', 'Subscription groups');
+  const allBtn = button('All', () => { selectedPlan = null; render(); }, { className: 'plan-pill', focus: 'plan:all' });
+  allBtn.setAttribute('aria-pressed', String(selectedPlan === null));
+  strip.append(allBtn);
+  for (const [plan, members] of groups) {
+    const availableCount = fresh() ? members.filter(account => account.available).length : '—';
+    const active = selectedPlan === plan;
+    const pill = button('', () => { selectedPlan = active ? null : plan; render(); }, { className: 'plan-pill', focus: `plan:${plan}` });
+    pill.setAttribute('aria-pressed', String(active));
+    pill.append(el('span', plan, 'plan-pill-name'), el('span', `${availableCount}/${members.length}`, 'plan-pill-count'));
+    strip.append(pill);
+  }
+  subnav.append(strip);
+}
+
 function renderList() {
   if (!view) { content.append(el('div', initialLoading ? 'Loading usage…' : 'Could not load usage.', 'empty')); return; }
   if (!view.selectedHost) {
@@ -523,34 +565,34 @@ function renderList() {
   }
 
   const accounts = view.snapshot?.accounts ?? [];
-  content.append(renderProviderTabs(accounts));
   if (!accounts.length) {
     content.append(el('div', checkingAccounts() ? 'Checking accounts…' : view.snapshot?.rejected ? 'Connection paused.' : view.snapshot?.error ? 'Could not update accounts.' : fresh() ? 'No accounts on this host.' : 'No usage data yet. Tap refresh.', 'empty'));
     return;
   }
 
-  const entries = accounts
-    .filter(account => account.provider === selectedProvider)
-    .sort((a, b) => subscriptionLabel(a).localeCompare(subscriptionLabel(b)) || a.email.localeCompare(b.email) || a.key.localeCompare(b.key));
+  const { entries, groups } = groupAccountsByPlan(accounts);
   if (!entries.length) {
-    content.append(el('div', `No ${selectedProvider === 'codex' ? 'Codex' : 'Claude Code'} credentials on this host.`, 'empty'));
+    content.append(el('div', `No ${selectedProvider === 'codex' ? 'Codex' : selectedProvider === 'claude' ? 'Claude Code' : selectedProvider} credentials on this host.`, 'empty'));
     return;
   }
 
-  const groups = new Map();
-  for (const account of entries) {
-    const plan = subscriptionLabel(account);
-    if (!groups.has(plan)) groups.set(plan, []);
-    groups.get(plan).push(account);
-  }
+  const visibleGroups = selectedPlan && groups.has(selectedPlan)
+    ? [[selectedPlan, groups.get(selectedPlan)]]
+    : [...groups.entries()];
 
-  for (const [plan, members] of groups) {
+  for (const [plan, members] of visibleGroups) {
     const sectionKey = `${selectedProvider}:${plan}`;
-    const collapsed = collapsedPlans.has(sectionKey);
+    const collapsed = selectedPlan === null && collapsedPlans.has(sectionKey);
     const section = el('section', undefined, 'provider-section');
+    const card = el('div', undefined, 'ios-group');
     const head = button('', () => {
-      if (collapsedPlans.has(sectionKey)) collapsedPlans.delete(sectionKey);
-      else collapsedPlans.add(sectionKey);
+      if (selectedPlan !== null) {
+        selectedPlan = null;
+      } else if (collapsedPlans.has(sectionKey)) {
+        collapsedPlans.delete(sectionKey);
+      } else {
+        collapsedPlans.add(sectionKey);
+      }
       render();
     }, { className: 'section-head section-toggle', focus: `section:${sectionKey}` });
     head.setAttribute('aria-expanded', String(!collapsed));
@@ -562,10 +604,9 @@ function renderList() {
     const counts = el('span', fresh() ? `${members.filter(account => account.available).length}/${members.length}` : `—/${members.length}`, 'count-pill');
     right.append(counts, icon(collapsed ? 'chevronRight' : 'chevronDown', 'section-chevron'));
     head.append(left, right);
-    section.append(head);
+    card.append(head);
 
     if (!collapsed) {
-      const card = el('div', undefined, 'ios-group');
       for (const account of members) {
         const row = button('', () => openAccount(account), { className: 'account', focus: `account:${account.key}` });
         row.dataset.account = account.key;
@@ -588,8 +629,8 @@ function renderList() {
         row.append(stack);
         card.append(row);
       }
-      section.append(card);
     }
+    section.append(card);
     content.append(section);
   }
 }
@@ -800,7 +841,6 @@ function renderForecastPage() {
   if (!view.selectedHost) { content.append(el('div', 'Select a host to view forecast.', 'empty')); return; }
   const accounts = view.snapshot?.accounts ?? [];
   const page = el('section', undefined, 'forecast-page');
-  page.append(renderProviderTabs(accounts));
 
   const providerAccounts = accounts.filter(account => account.provider === selectedProvider);
   if (!providerAccounts.length) {
@@ -1133,6 +1173,7 @@ function render(fromBackground = false) {
 
   renderHeader(activeAccount);
   renderNotice();
+  renderSubnav();
   renderTabBar();
   if (editingConnections) return;
 

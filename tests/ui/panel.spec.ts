@@ -377,4 +377,17 @@ test('pace marker moves right-to-left with remaining time, account cards omit st
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('.account')).toHaveCount(1);
+
+  // Top subscription filter pills allow instant jump without scrolling through large groups.
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state'); const now = Date.now();
+    state.snapshot.accounts.push({ ...state.snapshot.accounts[0], key: 'team-1', provider: 'codex', plan: 'Team', email: 'team@example.test', windows: [{ label: 'Weekly', minutes: 10080, usedPercent: 10, observedAt: now, resetAt: now + 86400_000 }] });
+    host.push(state);
+  });
+  await expect(page.locator('#subnav .plan-pill')).toHaveCount(3);
+  await page.locator('#subnav .plan-pill', { hasText: 'Team' }).click();
+  await expect(page.locator('.account')).toHaveCount(1);
+  await expect(page.locator('.account')).toContainText('team@example.test');
+  await page.locator('#subnav .plan-pill', { hasText: 'All' }).click();
+  await expect(page.locator('.account')).toHaveCount(2);
 });
