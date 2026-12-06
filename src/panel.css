@@ -280,16 +280,32 @@ main {
 }
 
 /* Grouped Account Sections */
-.provider-section { margin-bottom: 16px; }
+.provider-section { margin-bottom: 12px; }
 .section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 4px 7px;
+  padding: 6px 6px 7px;
+}
+
+.section-toggle {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  width: 100%;
+  border-radius: 10px;
+  background: var(--ios-bg);
+  text-align: left;
+}
+
+.section-toggle:hover {
+  background: var(--ios-surface-subtle);
 }
 
 .section-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.section-head-right { display: flex; align-items: center; gap: 6px; flex: none; }
+.section-chevron { width: 13px; height: 13px; color: var(--usage-muted-foreground); opacity: 0.72; }
 .provider-mark { display: block; width: 16px; height: 16px; flex: none; color: var(--usage-foreground); }
 .count-pill {
   font-size: 11px;
@@ -424,13 +440,6 @@ main {
   background: color-mix(in srgb, var(--usage-foreground) 72%, transparent);
   opacity: 0.72;
   pointer-events: none;
-}
-
-.stale-hint {
-  font-size: 10.5px;
-  color: var(--usage-muted-foreground);
-  min-height: 15px;
-  line-height: 15px;
 }
 
 /* Account Detail Page */

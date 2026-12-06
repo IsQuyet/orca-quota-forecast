@@ -351,3 +351,30 @@ test('provider tabs allow switching to a provider with zero credentials on Accou
   await expect(forecastClaudeTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.empty')).toContainText('No credentials for this provider.');
 });
+
+test('pace marker moves right-to-left with remaining time, account cards omit stale hints, and subscription groups collapse cleanly', async ({ page }) => {
+  await fixture(page);
+  await page.evaluate(async () => {
+    const host = window as any; const state = await host.orca.plugin.request('usage.state'); const now = Date.now();
+    const a1 = { ...state.snapshot.accounts[0], key: 'a1', provider: 'codex', plan: 'Pro 200', windows: [{ label: 'Weekly', minutes: 10080, usedPercent: 25, observedAt: now - 300_000, resetAt: now + 80 * 60_000 }] };
+    // Simulate a 100-minute-like or known window: here Weekly resetAt = now + 0.8 * 10080m -> 80% time left -> marker around 80%.
+    a1.windows[0].resetAt = now + Math.round(0.8 * 10080 * 60_000);
+    state.snapshot.accounts = [a1];
+    host.push(state);
+  });
+
+  const markerLeft = await page.locator('.pace-marker').first().evaluate(node => parseFloat((node as HTMLElement).style.left));
+  expect(markerLeft).toBeGreaterThan(78);
+  expect(markerLeft).toBeLessThan(82);
+  await expect(page.locator('.stale-hint')).toHaveCount(0);
+
+  const toggle = page.locator('.section-toggle').first();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.account')).toHaveCount(1);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.account')).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.account')).toHaveCount(1);
+});

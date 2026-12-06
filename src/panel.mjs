@@ -29,6 +29,7 @@ let directDraft = null;
 let confirmDeleteId = null;
 const localIntents = new Map();
 const localMutationErrors = new Map();
+const collapsedPlans = new Set();
 let restoreToggleFocusKey = null;
 let freshnessTimer;
 let hostGeneration = 0;
@@ -172,22 +173,23 @@ function bar(window) {
   node.setAttribute('aria-valuemin', '0');
   node.setAttribute('aria-valuemax', '100');
   const elapsed = elapsedFraction(window);
+  const remainingTime = elapsed === null ? null : 1 - elapsed;
   const value = remainingPercent(window);
   if (value === null) {
     node.dataset.unknown = 'true';
     node.setAttribute('aria-valuetext', 'N/A');
   } else {
     node.setAttribute('aria-valuenow', String(value));
-    node.setAttribute('aria-valuetext', `${Math.round(value)}% remaining${elapsed === null ? '' : `; ${Math.round(elapsed * 100)}% of the window elapsed`}`);
+    node.setAttribute('aria-valuetext', `${Math.round(value)}% remaining${remainingTime === null ? '' : `; ${Math.round(remainingTime * 100)}% of window time left`}`);
     const fill = el('div', undefined, 'bar-fill');
     fill.style.width = `${value}%`;
     fill.dataset.level = value <= 20 ? 'low' : value <= 50 ? 'medium' : 'high';
     node.append(fill);
   }
-  if (elapsed !== null) {
+  if (remainingTime !== null) {
     const marker = el('span', undefined, 'pace-marker');
-    marker.style.left = `${elapsed * 100}%`;
-    marker.title = `Window time elapsed: ${Math.round(elapsed * 100)}%`;
+    marker.style.left = `${remainingTime * 100}%`;
+    marker.title = `Time left in window: ${Math.round(remainingTime * 100)}%`;
     node.append(marker);
   }
   return node;
@@ -448,8 +450,6 @@ function renderNotice() {
   if (!view && !initialLoading) actions.push(button('Retry', () => request('usage.state')));
   if (view?.snapshot?.error) {
     notice.append(el('p', view.snapshot.rejected ? 'Authentication failed. Check your connection settings.' : view.snapshot.error, 'error small'));
-  } else if (view?.snapshot?.observedAt && !fresh() && !checkingAccounts()) {
-    notice.append(el('p', 'Data is over 2 minutes old. Tap refresh for latest.', 'quiet small'));
   }
   if (view?.snapshot?.rejected) {
     actions.push(button('Retry connection', () => request('usage.retryAuthentication', { revision: view.snapshot.revision })));
@@ -545,45 +545,51 @@ function renderList() {
   }
 
   for (const [plan, members] of groups) {
+    const sectionKey = `${selectedProvider}:${plan}`;
+    const collapsed = collapsedPlans.has(sectionKey);
     const section = el('section', undefined, 'provider-section');
-    const head = el('div', undefined, 'section-head');
+    const head = button('', () => {
+      if (collapsedPlans.has(sectionKey)) collapsedPlans.delete(sectionKey);
+      else collapsedPlans.add(sectionKey);
+      render();
+    }, { className: 'section-head section-toggle', focus: `section:${sectionKey}` });
+    head.setAttribute('aria-expanded', String(!collapsed));
     const left = el('div', undefined, 'section-head-left');
     const mark = providerMark(selectedProvider);
     if (mark) left.append(mark);
     left.append(el('h2', plan));
+    const right = el('div', undefined, 'section-head-right');
     const counts = el('span', fresh() ? `${members.filter(account => account.available).length}/${members.length}` : `—/${members.length}`, 'count-pill');
-    head.append(left, counts);
+    right.append(counts, icon(collapsed ? 'chevronRight' : 'chevronDown', 'section-chevron'));
+    head.append(left, right);
     section.append(head);
 
-    const card = el('div', undefined, 'ios-group');
-    for (const account of members) {
-      const row = button('', () => openAccount(account), { className: 'account', focus: `account:${account.key}` });
-      row.dataset.account = account.key;
-      row.setAttribute('aria-label', `Open ${accountLabel(account, members)}`);
+    if (!collapsed) {
+      const card = el('div', undefined, 'ios-group');
+      for (const account of members) {
+        const row = button('', () => openAccount(account), { className: 'account', focus: `account:${account.key}` });
+        row.dataset.account = account.key;
+        row.setAttribute('aria-label', `Open ${accountLabel(account, members)}`);
 
-      const top = el('div', undefined, 'account-head');
-      top.append(el('span', credentialLabel(account), 'email'));
-      const status = statusLabel(account);
-      if (status) top.append(el('span', status, 'badge'));
-      top.append(icon('chevronRight', 'chevron'));
-      row.append(top);
+        const top = el('div', undefined, 'account-head');
+        top.append(el('span', credentialLabel(account), 'email'));
+        const status = statusLabel(account);
+        if (status) top.append(el('span', status, 'badge'));
+        top.append(icon('chevronRight', 'chevron'));
+        row.append(top);
 
-      const quotaWindows = windows(account);
-      const stack = el('div', undefined, 'windows-stack');
-      if (!quotaWindows.length) {
-        stack.append(renderWindowRow({ label: 'Usage', usedPercent: null, observedAt: null, resetAt: null }));
-      } else {
-        for (const w of quotaWindows) stack.append(renderWindowRow(w));
+        const quotaWindows = windows(account);
+        const stack = el('div', undefined, 'windows-stack');
+        if (!quotaWindows.length) {
+          stack.append(renderWindowRow({ label: 'Usage', usedPercent: null, observedAt: null, resetAt: null }));
+        } else {
+          for (const w of quotaWindows) stack.append(renderWindowRow(w));
+        }
+        row.append(stack);
+        card.append(row);
       }
-      row.append(stack);
-
-      const staleWindow = quotaWindows.find(w => w?.usedPercent != null && (w.observedAt == null || w.observedAt > Date.now() || Date.now() - w.observedAt > 120000));
-      if (staleWindow) {
-        row.append(el('div', age(staleWindow.observedAt) ?? 'Update time unknown', 'stale-hint'));
-      }
-      card.append(row);
+      section.append(card);
     }
-    section.append(card);
     content.append(section);
   }
 }
