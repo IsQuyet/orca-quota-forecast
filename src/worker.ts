@@ -148,7 +148,15 @@ export default async function activate(orca: OrcaWorkerApi) {
     controller.replaceProfiles(next);
     return controller.view();
   });
-  orca.commands.register('usage.open', () => openUsagePanel(message => orca.log(message), cliPathOverride));
+  orca.commands.register('usage.open', () => openUsagePanel(
+    message => orca.log(message),
+    cliPathOverride,
+    async (title, body) => {
+      if (!orca.host.has('notifications.show')) return false;
+      const result = await orca.host.call('notifications.show', { title, body });
+      return result.delivered;
+    },
+  ));
   const settingsUnsubscribe = orca.settings.onDidChange(async ({ key }) => {
     if (key === 'orcaPath') {
       const value = await orca.settings.get('orcaPath');

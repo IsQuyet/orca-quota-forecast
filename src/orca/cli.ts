@@ -65,8 +65,14 @@ function isWorkspaceMissingRefusal(failure?: CliFailure): boolean {
   return failure.cliCode === 'invalid_argument' && /open workspace|none is showing/i.test(failure.cliDetail ?? '');
 }
 
+const WORKSPACE_HINT = 'Open or switch to a project workspace first to show the CLIProxy Usage panel.';
+
 /** Opens the installed CLIProxy Usage panel via Orca CLI. */
-export async function openUsagePanel(log: (message: string) => void, override?: string): Promise<string> {
+export async function openUsagePanel(
+  log: (message: string) => void,
+  override?: string,
+  notify?: (title: string, body: string) => Promise<boolean>,
+): Promise<string> {
   log('CLIProxy Usage open: started');
   try {
     let opened: unknown;
@@ -97,7 +103,10 @@ export async function openUsagePanel(log: (message: string) => void, override?: 
     ];
     log(`CLIProxy Usage open: failed ${fields.join(' ')}`);
     if (isWorkspaceMissingRefusal(failure)) {
-      return 'Open or switch to a project workspace first to show the CLIProxy Usage panel.';
+      if (notify && await notify('CLIProxy Usage', WORKSPACE_HINT).catch(() => false)) {
+        return WORKSPACE_HINT;
+      }
+      throw new Error(WORKSPACE_HINT);
     }
     throw new Error(failure?.stage === 'cli-missing'
       ? 'Orca CLI was not found. Set “Orca CLI path override” in the plugin settings.'

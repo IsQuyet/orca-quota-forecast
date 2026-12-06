@@ -13,7 +13,7 @@ import type { View } from '../src/types.ts';
 import type { JsonValue } from 'orca/host';
 import { strictJson } from './strict-json.ts';
 
-async function withOpenCommand(t: TestContext, outcome: { error?: Error; stdout: string }, action: (worker: TestWorker) => Promise<void>, pluginKey = 'local.cliproxy-usage', candidates?: unknown[], responses: { list?: string; opens?: number } = {}) {
+async function withOpenCommand(t: TestContext, outcome: { error?: Error; stdout: string }, action: (worker: TestWorker, host: ReturnType<typeof mockHost>) => Promise<void>, pluginKey = 'local.cliproxy-usage', candidates?: unknown[], responses: { list?: string; opens?: number; capabilities?: readonly string[] } = {}) {
   let opens = 0;
   const run = t.mock.method(childProcess, 'execFile', ((...args: any[]) => {
     const expectedCli = fileURLToPath(import.meta.url);
@@ -34,8 +34,9 @@ async function withOpenCommand(t: TestContext, outcome: { error?: Error; stdout:
   syncBuiltinESMExports();
   let worker: TestWorker | undefined;
   try {
-    worker = await mountWorker(workerModule, { host: mockHost({ capabilities: ['storage:own', 'settings:own'], settings: { profiles: '[]', orcaPath: fileURLToPath(import.meta.url) } }) });
-    await action(worker); if (responses.opens !== undefined) assert.equal(opens, responses.opens);
+    const host = mockHost({ capabilities: responses.capabilities ?? ['storage:own', 'settings:own'], settings: { profiles: '[]', orcaPath: fileURLToPath(import.meta.url) } });
+    worker = await mountWorker(workerModule, { host });
+    await action(worker, host); if (responses.opens !== undefined) assert.equal(opens, responses.opens);
   } finally {
     await worker?.deactivate(); run.mock.restore(); syncBuiltinESMExports();
   }
@@ -61,10 +62,20 @@ test('CLI refusal code is logged without copying its message and gives a workspa
       error: Object.assign(new Error('private cli details'), { code: 1 }),
       stdout: JSON.stringify({ ok: false, error: { code: cliCode, message } }),
     }, async worker => {
-      assert.equal(await worker.command('usage.open'), 'Open or switch to a project workspace first to show the CLIProxy Usage panel.');
+      await assert.rejects(worker.command('usage.open'), /Open or switch to a project workspace first to show the CLIProxy Usage panel\./);
       assert.ok(worker.logs.includes(`CLIProxy Usage open: failed stage=cli-refusal operation=open cliCode=${cliCode} cliDetail="${expectedLogDetail}"`));
       assert.ok(!worker.logs.join(' ').includes('C:\\private\\project'));
     });
+
+    await withOpenCommand(t, {
+      error: Object.assign(new Error('private cli details'), { code: 1 }),
+      stdout: JSON.stringify({ ok: false, error: { code: cliCode, message } }),
+    }, async (worker, host) => {
+      const notices: unknown[] = [];
+      host.respond('notifications.show', (params: unknown) => { notices.push(params); return { delivered: true }; });
+      assert.equal(await worker.command('usage.open'), 'Open or switch to a project workspace first to show the CLIProxy Usage panel.');
+      assert.equal(notices.length, 1);
+    }, 'local.cliproxy-usage', undefined, { capabilities: ['storage:own', 'settings:own', 'notifications:show'] });
   }
 });
 
