@@ -23,6 +23,7 @@ export interface Account {
   cooldowns: { scope: string; model: string | null; reason: string | null; retryAt: number | null; httpStatus: number | null }[];
   recent: { label: string | null; success: number | null; failed: number | null }[];
   rich?: Rich; mutation?: 'pending' | 'unconfirmed'; mutationDisabled?: boolean; mutationError?: string;
+  readOnly?: boolean; sourceLabel?: string;
 }
 export interface QuotaObservation { identity: Identity; rich: Rich }
 export interface CollectorResult {
@@ -41,10 +42,11 @@ export interface Store {
 export interface Snapshot {
   profileId: string; revision: string; snapshotId: string; accounts: Account[];
   readState: 'idle' | 'loading' | 'settled'; loadingDetails: string[];
-  observedAt: number | null; error?: string; rejected: boolean; pending: number; fresh: boolean;
+  observedAt: number | null; error?: string; localWarning?: string; rejected: boolean; pending: number; fresh: boolean;
 }
 export interface Preferences {
   mode: 'compact' | 'detailed';
+  includeLocal?: boolean;
 }
 export interface View {
   version: number;

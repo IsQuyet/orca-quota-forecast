@@ -144,6 +144,7 @@ export default async function activate(orca: OrcaWorkerApi) {
     return controller.toggle({ ...target(input), disabled }, signal);
   });
   handle('usage.mode', input => controller.setMode(params(input).mode));
+  handle('usage.includeLocal', input => controller.setIncludeLocal(params(input).includeLocal));
   handle('usage.retryAuthentication', input => controller.retryAuthentication(params(input).revision));
   handle('usage.reconcile', input => controller.reconcile(params(input).revision));
   const resolveDirectDraft = async (input: unknown) => {

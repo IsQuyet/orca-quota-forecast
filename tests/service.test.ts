@@ -459,7 +459,7 @@ test('rich, polling and Enabled all share one bounded host queue', async () => {
   const controller = new Controller(profiles, store, async () => { calls++; return good(); });
   try {
     await controller.initialize(); const view = controller.view();
-    assert.deepEqual(view.preferences, { mode: 'detailed' }); assert.equal(view.selectedHost, 'local');
+    assert.deepEqual(view.preferences, { mode: 'detailed', includeLocal: false }); assert.equal(view.selectedHost, 'local');
     assert.equal(view.snapshot!.rejected, true); assert.equal(view.snapshot!.pending, 1);
     assert.deepEqual(store.data, before); assert.equal(calls, 0);
   } finally { controller.dispose(); }
@@ -886,5 +886,52 @@ test('details preserves prior quota windows and isolates rich-stage failure to t
     assert.equal(snap.error, undefined);
     assert.equal(snap.accounts[0]!.rich!.windows[0]!.usedPercent, 18);
     assert.ok(snap.accounts[0]!.rich!.error);
+  } finally { controller.dispose(); }
+});
+
+test('includeLocal defaults off and overlays Local read-only accounts onto Direct hosts without coupling errors', async () => {
+  const directProfiles = parseProfiles(JSON.stringify([
+    { id: 'local', label: 'Local', transport: 'local' },
+    { id: 'remote', label: 'Remote CPA', transport: 'direct', baseUrl: 'https://cpa.example.test' },
+  ]));
+  let failLocal = false;
+  const controller = new Controller(directProfiles, memory(), async request => {
+    if (request.profile.transport === 'local') {
+      if (failLocal) return { error: 'Orca CLI unavailable' };
+      return {
+        accounts: [{ ...structuredClone(account), key: 'local-1', email: 'local@example.test' }],
+        observedAt: Date.now(),
+      };
+    }
+    return {
+      accounts: [{ ...structuredClone(account), key: 'remote-1', email: 'remote@example.test' }],
+      observedAt: Date.now(),
+    };
+  });
+  await controller.initialize();
+  try {
+    await controller.select('remote');
+    assert.equal(controller.view().preferences.includeLocal, false);
+    assert.deepEqual(controller.view().snapshot!.accounts.map(a => a.email), ['remote@example.test']);
+
+    const merged = await controller.setIncludeLocal(true);
+    assert.equal(merged.preferences.includeLocal, true);
+    assert.deepEqual(merged.snapshot!.accounts.map(a => a.email), ['remote@example.test', 'local@example.test']);
+    const overlaid = merged.snapshot!.accounts[1]!;
+    assert.equal(overlaid.key, 'local:local-1');
+    assert.equal(overlaid.readOnly, true);
+    assert.equal(overlaid.sourceLabel, 'Local');
+    await assert.rejects(controller.toggle({ ...target(merged.snapshot!), key: overlaid.key, disabled: true }));
+
+    // Selecting Local itself does not duplicate accounts.
+    const selfLocal = await controller.select('local');
+    assert.deepEqual(selfLocal.snapshot!.accounts.map(a => a.email), ['local@example.test']);
+
+    // Local failure on a Direct host surfaces localWarning without breaking primary CPA freshness/error.
+    failLocal = true;
+    const remoteWithLocalErr = await controller.select('remote');
+    assert.equal(remoteWithLocalErr.snapshot!.fresh, true);
+    assert.equal(remoteWithLocalErr.snapshot!.error, undefined);
+    assert.equal(remoteWithLocalErr.snapshot!.localWarning, 'Orca CLI unavailable');
   } finally { controller.dispose(); }
 });

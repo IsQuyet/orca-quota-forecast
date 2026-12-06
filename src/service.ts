@@ -5,6 +5,7 @@ import { parseProfiles } from './profiles.ts';
 import type { Account, CollectorRequest, CollectorResult, Identity, Preferences, Profile, Rich, Snapshot, Store, Transport, View } from './types.ts';
 
 const IDLE_QUOTA_CACHE_MS = 180_000;
+const FALLBACK_LOCAL_PROFILE = parseProfiles(JSON.stringify([{ id: 'local', label: 'Local', transport: 'local' }]))[0]!;
 
 interface Pending { key: string; identity: Identity; disabled: boolean; phase: 'pending' | 'unconfirmed' }
 interface Journal { profile: Profile; rejected: boolean; pending: Pending[] }
@@ -80,7 +81,7 @@ export class Controller {
   private selectedId: string | null = null;
   private connections = new Map<string, Connection>();
   private journals: Record<string, Journal> = {};
-  private preferences: Preferences = { mode: 'compact' };
+  private preferences: Preferences = { mode: 'compact', includeLocal: false };
   private persistTail: Promise<unknown> = Promise.resolve();
   private listeners = new Set<() => void>();
   configurationError?: string;
@@ -112,7 +113,7 @@ export class Controller {
     if (preferences && typeof preferences === 'object') {
       const value = preferences as Preferences;
       this.preferences.mode = value.mode === 'detailed' ? 'detailed' : 'compact';
-
+      this.preferences.includeLocal = value.includeLocal === true;
     }
   }
 
@@ -143,18 +144,55 @@ export class Controller {
     const profile = this.profiles.find(p => p.id === this.selectedId);
     return profile ? this.connection(profile) : null;
   }
+  private localProfile(): Profile {
+    return this.profiles.find(p => p.transport === 'local') ?? FALLBACK_LOCAL_PROFILE;
+  }
+  private async readLocalConnection(ordered = false) {
+    const local = this.connection(this.localProfile());
+    if (local.read && !ordered) { await local.read; return; }
+    const epoch = local.epoch;
+    const run = local.enqueue('read', async signal => {
+      const started = Date.now();
+      try {
+        const result = await this.transport({ profile: local.journal.profile, operation: 'read' }, signal);
+        await this.apply(local, result, epoch);
+      } catch (error) {
+        this.report('read', 'transport', error, started);
+        if (epoch === local.epoch) {
+          local.error = failureMessage(error) ?? 'Could not read local Orca accounts.';
+          this.changed();
+        }
+      }
+    }).catch(() => {}).finally(() => {
+      if (local.read === run) local.read = undefined;
+    });
+    if (!ordered) local.read = run;
+    await run;
+  }
   private snapshot(connection: Connection): Snapshot {
     const journal = connection.journal;
+    const directAccounts = connection.accounts.map(account => {
+      const pending = journal.pending.find(x => x.key === account.key && x.identity.name === account.identity.name && x.identity.authIndex === account.identity.authIndex);
+      const failure = connection.mutationErrors.get(account.key);
+      const mutationError = failure?.identity.name === account.identity.name && failure?.identity.authIndex === account.identity.authIndex ? failure.message : null;
+      return { ...account, ...(mutationError ? { mutationError } : {}), ...(connection.rich.has(account.key) ? { rich: connection.rich.get(account.key)!.value } : {}), ...(pending ? { mutation: pending.phase, mutationDisabled: pending.disabled } : {}) };
+    });
+    const overlayLocal = journal.profile.transport === 'direct' && this.preferences.includeLocal === true;
+    const localConn = overlayLocal ? this.connections.get(this.localProfile().revision) : undefined;
+    const localAccounts: Account[] = localConn ? localConn.accounts.map(account => ({
+      ...account,
+      key: `local:${account.key}`,
+      readOnly: true,
+      sourceLabel: 'Local',
+    })) : [];
     const snapshot: Snapshot = {
       profileId: journal.profile.id, revision: journal.profile.revision, snapshotId: connection.snapshotId,
-      accounts: connection.accounts.map(account => {
-        const pending = journal.pending.find(x => x.key === account.key && x.identity.name === account.identity.name && x.identity.authIndex === account.identity.authIndex);
-        const failure = connection.mutationErrors.get(account.key);
-        const mutationError = failure?.identity.name === account.identity.name && failure?.identity.authIndex === account.identity.authIndex ? failure.message : null;
-        return { ...account, ...(mutationError ? { mutationError } : {}), ...(connection.rich.has(account.key) ? { rich: connection.rich.get(account.key)!.value } : {}), ...(pending ? { mutation: pending.phase, mutationDisabled: pending.disabled } : {}) };
-      }),
+      accounts: [...directAccounts, ...localAccounts],
       readState: connection.readState, loadingDetails: [...connection.loadingDetails.keys()],
-      observedAt: connection.observedAt, ...(connection.error === undefined ? {} : { error: connection.error }), rejected: journal.rejected, pending: journal.pending.length, fresh: false,
+      observedAt: connection.observedAt,
+      ...(connection.error === undefined ? {} : { error: connection.error }),
+      ...(overlayLocal && localConn?.error !== undefined ? { localWarning: localConn.error } : {}),
+      rejected: journal.rejected, pending: journal.pending.length, fresh: false,
     };
     snapshot.fresh = isFresh(snapshot);
     return snapshot;
@@ -286,6 +324,8 @@ export class Controller {
     const connection = this.selected();
     if (!connection || connection.journal.rejected) return this.view();
     if (!ordered && Date.now() < connection.retryAt) return this.view();
+    const overlayLocal = connection.journal.profile.transport === 'direct' && this.preferences.includeLocal === true;
+    const localSync = overlayLocal ? this.readLocalConnection(ordered) : Promise.resolve();
     if (!connection.read || ordered) {
       const epoch = connection.epoch;
       connection.readSucceeded = false;
@@ -314,11 +354,13 @@ export class Controller {
       this.changed();
       await read;
       if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection, ordered, bypassCache);
+      await localSync;
       return this.view();
     }
     const epoch = connection.epoch;
     await connection.read;
     if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection, ordered, bypassCache);
+    await localSync;
     return this.view();
   }
 
@@ -441,6 +483,18 @@ export class Controller {
     this.preferences.mode = mode;
     await this.store.set('preferences', this.preferences);
     this.changed(); return this.view();
+  }
+
+  async setIncludeLocal(includeLocal: unknown) {
+    if (typeof includeLocal !== 'boolean') throw new Error('Include local accounts must be a boolean');
+    this.preferences.includeLocal = includeLocal;
+    await this.store.set('preferences', this.preferences);
+    if (includeLocal && this.selected()?.journal.profile.transport === 'direct') {
+      await this.readLocalConnection(true);
+    } else {
+      this.changed();
+    }
+    return this.view();
   }
 
   dispose() { for (const connection of this.connections.values()) connection.cancelReads(); this.listeners.clear(); }

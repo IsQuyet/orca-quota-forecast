@@ -217,7 +217,7 @@ test('Orca worker bridge collects and verifies Enabled through Direct CPA and Lo
     assert.equal(rejected.snapshot!.rejected, true);
     const retried = await request('usage.retryAuthentication', { revision: rejected.snapshot!.revision });
     assert.equal(retried.snapshot!.rejected, false);
-    const malformed: [string, JsonValue][] = [['usage.selectHost', null], ['usage.details', {}], ['usage.toggle', { ...target(retried), disabled: 'false' }], ['usage.mode', []], ['usage.displayAccount', { key: 1 }], ['usage.retryAuthentication', null], ['usage.reconcile', false]];
+    const malformed: [string, JsonValue][] = [['usage.selectHost', null], ['usage.details', {}], ['usage.toggle', { ...target(retried), disabled: 'false' }], ['usage.mode', []], ['usage.includeLocal', 'true'], ['usage.displayAccount', { key: 1 }], ['usage.retryAuthentication', null], ['usage.reconcile', false]];
     for (const [name, input] of malformed) {
       await assert.rejects(worker.request(name, input));
     }
