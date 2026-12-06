@@ -863,11 +863,18 @@ test('manual ordered refresh bypasses 5-minute quota cache and batch skips disab
     await controller.select('remote');
     assert.deepEqual(batchIdentities, [['a']]);
     percent = 45;
-    await controller.refresh();
+    // Idle refresh uses 3-minute cache.
+    await controller.refresh(false, false);
     assert.equal(batchIdentities.length, 1);
-    await controller.refresh(true);
-    assert.deepEqual(batchIdentities, [['a'], ['a']]);
+    // Active refresh bypasses 3-minute cache for live panel updates.
+    await controller.refresh(false, true);
+    assert.equal(batchIdentities.length, 2);
     assert.equal(controller.view().snapshot!.accounts[0]!.rich!.windows[0]!.usedPercent, 45);
+    // Manual ordered refresh bypasses cache too.
+    percent = 52;
+    await controller.refresh(true);
+    assert.deepEqual(batchIdentities, [['a'], ['a'], ['a']]);
+    assert.equal(controller.view().snapshot!.accounts[0]!.rich!.windows[0]!.usedPercent, 52);
   } finally { controller.dispose(); }
 });
 

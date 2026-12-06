@@ -4,6 +4,8 @@ import { isFresh } from './summary.ts';
 import { parseProfiles } from './profiles.ts';
 import type { Account, CollectorRequest, CollectorResult, Identity, Preferences, Profile, Rich, Snapshot, Store, Transport, View } from './types.ts';
 
+const IDLE_QUOTA_CACHE_MS = 180_000;
+
 interface Pending { key: string; identity: Identity; disabled: boolean; phase: 'pending' | 'unconfirmed' }
 interface Journal { profile: Profile; rejected: boolean; pending: Pending[] }
 export interface Target { profileId: string; revision: string; snapshotId: string; key: string }
@@ -233,14 +235,16 @@ export class Controller {
     if (before !== connection.journal.pending.length) { await this.persist(); this.changed(); }
   }
 
-  private async refreshQuotas(connection: Connection, force = false) {
+  private async refreshQuotas(connection: Connection, force = false, bypassCache = force) {
     if (connection.journal.rejected) return;
     if (connection.quotaRead) { await connection.quotaRead; return; }
     const now = Date.now();
     const accounts = connection.accounts.filter(account => account.disabled !== true && (account.provider === 'codex' || account.provider === 'claude'));
     const pending = accounts.filter(account => {
       const cached = connection.rich.get(account.key);
-      return !cached || force || (now >= (cached.value.retryAt ?? 0) && now >= cached.fetchedAt + 300000);
+      if (!cached || force) return true;
+      if (now < (cached.value.retryAt ?? 0)) return false;
+      return bypassCache || now >= cached.fetchedAt + IDLE_QUOTA_CACHE_MS;
     });
     if (!pending.length) return;
     const epoch = connection.epoch;
@@ -278,7 +282,7 @@ export class Controller {
     }
   }
 
-  async refresh(ordered = false) {
+  async refresh(ordered = false, bypassCache = ordered) {
     const connection = this.selected();
     if (!connection || connection.journal.rejected) return this.view();
     if (!ordered && Date.now() < connection.retryAt) return this.view();
@@ -309,12 +313,12 @@ export class Controller {
       if (!ordered) connection.read = read;
       this.changed();
       await read;
-      if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection, ordered);
+      if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection, ordered, bypassCache);
       return this.view();
     }
     const epoch = connection.epoch;
     await connection.read;
-    if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection, ordered);
+    if (epoch === connection.epoch && connection.readSucceeded) await this.refreshQuotas(connection, ordered, bypassCache);
     return this.view();
   }
 
@@ -324,7 +328,7 @@ export class Controller {
     const initialIdentity = { ...account.identity };
     if (force && connection.loadingDetails.has(account.key)) return this.view();
     const cached = connection.rich.get(account.key);
-    if (cached && !force && (Date.now() < (cached.value.retryAt ?? 0) || Date.now() < cached.fetchedAt + 300000)) return this.view();
+    if (cached && !force && (Date.now() < (cached.value.retryAt ?? 0) || Date.now() < cached.fetchedAt + IDLE_QUOTA_CACHE_MS)) return this.view();
     const epoch = connection.epoch;
     connection.loadingDetails.set(account.key, (connection.loadingDetails.get(account.key) ?? 0) + 1);
     this.changed();
@@ -335,7 +339,7 @@ export class Controller {
         throw new Error('Credential identity changed; refresh before acting');
       }
       const current = connection.rich.get(account.key);
-      if (current && !force && (Date.now() < (current.value.retryAt ?? 0) || Date.now() < current.fetchedAt + 300000)) return;
+      if (current && !force && (Date.now() < (current.value.retryAt ?? 0) || Date.now() < current.fetchedAt + IDLE_QUOTA_CACHE_MS)) return;
       const started = Date.now(); let stage: 'transport' | 'apply' | 'rich' = 'transport';
       try {
         const result = await this.transport({ profile: connection.journal.profile, operation: 'rich', identity: account.identity }, callerSignal ? AbortSignal.any([signal, callerSignal]) : signal);

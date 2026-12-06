@@ -75,14 +75,22 @@ export default async function activate(orca: OrcaWorkerApi) {
       return toJson(await action(input, context));
     });
   };
-  handle('usage.state', () => controller.view());
+  handle('usage.state', () => {
+    const now = Date.now();
+    const view = controller.view();
+    if (view.selectedHost && !view.snapshot?.rejected && now - lastBackgroundPollAt >= ACTIVE_POLL_MS) {
+      lastBackgroundPollAt = now;
+      void controller.refresh(false, true);
+    }
+    return view;
+  });
   handle('usage.selectHost', input => controller.select(params(input).id));
   handle('usage.refresh', () => controller.refresh(true));
   handle('usage.foreground', () => {
     const view = controller.view();
     if (!view.selectedHost || view.snapshot?.rejected) return view;
     lastBackgroundPollAt = Date.now();
-    return controller.refresh(false);
+    return controller.refresh(false, true);
   });
   handle('usage.details', (input, { signal }) => { const force = params(input).force === true; return controller.details(target(input), signal, force); });
   handle('usage.toggle', (input, { signal }) => {
@@ -153,10 +161,11 @@ export default async function activate(orca: OrcaWorkerApi) {
   });
   const timer = setInterval(() => {
     const now = Date.now();
-    const interval = now - lastPanelActivityAt <= IDLE_POLL_MS ? ACTIVE_POLL_MS : IDLE_POLL_MS;
+    const active = now - lastPanelActivityAt <= IDLE_POLL_MS;
+    const interval = active ? ACTIVE_POLL_MS : IDLE_POLL_MS;
     if (now - lastBackgroundPollAt < interval) return;
     lastBackgroundPollAt = now;
-    void controller.refresh();
+    void controller.refresh(false, active);
     update();
   }, ACTIVE_POLL_MS);
   timer.unref();
